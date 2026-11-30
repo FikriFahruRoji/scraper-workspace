@@ -35,6 +35,12 @@ SORTS = {
     "youtube": {"teratas": ("Teratas", "Komentar paling disukai lebih dulu"),
                 "terbaru": ("Terbaru", "Komentar paling baru lebih dulu")},
 }
+PRODUCT_SORTS = {
+    "relevan": ("Relevan", "Urutan bawaan hasil pencarian"),
+    "terlaris": ("Terlaris", "Produk dengan penjualan terbanyak lebih dulu"),
+    "harga_rendah": ("Harga terendah", "Harga termurah lebih dulu"),
+    "harga_tinggi": ("Harga tertinggi", "Harga termahal lebih dulu"),
+}
 METHODS = {
     "gmaps": {"stealth": ("Cepat", "Membaca data ulasan langsung, lewat browser tersembunyi"),
               "browser": ("Menggulir halaman", "Membuka Google Maps dan menggulir seperti pengguna; lebih lambat")},
@@ -207,6 +213,68 @@ def params_for(source, mode):
         only_text = check(source, "only_text", tr("Hanya ulasan dengan teks"), True)
         return dict(app_id=app, count=count, country=country.strip().lower(), sort=sort, score=score,
                     max_minutes=time_limit(source), only_with_text=only_text)
+    if source == "shopee_produk":
+        keyword = text(source, "keyword", tr("Kata kunci produk"), placeholder=tr("Contoh: sepatu sneakers"))
+        sort = choice(tr("Urutan hasil"), PRODUCT_SORTS, key=k("sort"))
+        left, right = st.columns(2)
+        with left:
+            price_min = number(source, "price_min", tr("Harga minimum (Rp)"), 0, 100_000_000, 0, step=5_000)
+        with right:
+            price_max = number(source, "price_max", tr("Harga maksimum (Rp)"), 0, 100_000_000, 0, step=5_000)
+        count = number(source, "count", tr("Jumlah produk maksimum"), 0, 1_000, 100, step=10,
+                       help=tr("0 mengambil semua yang tersedia. Shopee membatasi hasil pencarian untuk sesi otomatis."))
+        discount = check(source, "discount", tr("Hanya produk diskon"))
+        detail = check(source, "detail", tr("Ambil detail tiap produk (lebih lambat)"),
+                       help=tr("Membuka halaman tiap produk untuk melengkapi toko, lokasi, rating, dan deskripsi."))
+        st.caption(tr("Shopee biasanya hanya menampilkan belasan sampai puluhan produk per kata kunci untuk sesi otomatis."))
+        return dict(keyword=keyword, count=count, sort=sort, price_min=price_min, price_max=price_max,
+                    only_discount=discount, detail=detail, max_minutes=time_limit(source))
+    if source == "shopee_ulasan":
+        urls = st.text_area(tr("URL produk Shopee"), key=k("urls"),
+                            placeholder="https://shopee.co.id/nama-produk-i.123456.789012",
+                            height=120, **_initial(k("urls"), ""),
+                            help=tr("Satu URL per baris. Bisa juga pasangan shopid.itemid."))
+        count = number(source, "count", tr("Jumlah ulasan maksimum"), 0, 10_000, 300, step=50,
+                       help=tr("0 mengambil semua ulasan yang bisa dibuka."))
+        rating = st.pills(tr("Filter bintang"), [0, 5, 4, 3, 2, 1], key=k("score"),
+                          **_initial(k("score"), 0, "default"),
+                          format_func=lambda value: tr("Semua") if not value else f"{value} ★") or None
+        media = check(source, "media", tr("Hanya ulasan dengan foto/video"))
+        replies = check(source, "replies", tr("Sertakan balasan penjual"), True)
+        st.caption(tr("Ulasan dibaca halaman per halaman (6 ulasan sekali muat), jadi produk dengan ribuan ulasan butuh waktu."))
+        return dict(url_input=urls, count=count, rating=rating, media=media,
+                    include_replies=replies, max_minutes=time_limit(source))
+    if source == "tokopedia_produk":
+        keyword = text(source, "keyword", tr("Kata kunci produk"), placeholder=tr("Contoh: sepatu sneakers"))
+        sort = choice(tr("Urutan hasil"), PRODUCT_SORTS, key=k("sort"))
+        left, right = st.columns(2)
+        with left:
+            price_min = number(source, "price_min", tr("Harga minimum (Rp)"), 0, 100_000_000, 0, step=5_000)
+        with right:
+            price_max = number(source, "price_max", tr("Harga maksimum (Rp)"), 0, 100_000_000, 0, step=5_000)
+        count = number(source, "count", tr("Jumlah produk maksimum"), 0, 2_000, 100, step=10,
+                       help=tr("0 mengambil semua halaman yang tersedia."))
+        discount = check(source, "discount", tr("Hanya produk diskon"))
+        detail = check(source, "detail", tr("Ambil detail tiap produk (lebih lambat)"),
+                       help=tr("Membuka halaman tiap produk untuk melengkapi toko, kota, rating, dan deskripsi."))
+        st.caption(tr("Tokopedia menampilkan puluhan produk per halaman; gunakan batas jumlah atau batas waktu agar cepat."))
+        return dict(keyword=keyword, count=count, sort=sort, price_min=price_min, price_max=price_max,
+                    only_discount=discount, detail=detail, max_minutes=time_limit(source))
+    if source == "tokopedia_ulasan":
+        urls = st.text_area(tr("URL produk Tokopedia"), key=k("urls"),
+                            placeholder="https://www.tokopedia.com/toko/nama-produk-1234567890",
+                            height=120, **_initial(k("urls"), ""),
+                            help=tr("Satu URL per baris. Parameter pelacakan seperti extParam diabaikan."))
+        count = number(source, "count", tr("Jumlah ulasan maksimum"), 0, 20_000, 300, step=50,
+                       help=tr("0 mengambil semua ulasan yang bisa dibuka."))
+        rating = st.pills(tr("Filter bintang"), [0, 5, 4, 3, 2, 1], key=k("score"),
+                          **_initial(k("score"), 0, "default"),
+                          format_func=lambda value: tr("Semua") if not value else f"{value} ★") or None
+        media = check(source, "media", tr("Hanya ulasan dengan foto/video"))
+        replies = check(source, "replies", tr("Sertakan balasan penjual"), True)
+        st.caption(tr("Ulasan diambil per halaman lewat data ulasan Tokopedia; filter bintang dan media diterapkan setelah data terkumpul."))
+        return dict(url_input=urls, count=count, rating=rating, media=media,
+                    include_replies=replies, max_minutes=time_limit(source))
     if source == "threads":
         keyword = text(source, "keyword", tr("Kata kunci pencarian"), placeholder=tr("Contoh: timnas"))
         start, end = date_bounds(source)
@@ -262,6 +330,8 @@ FIELDS = {
     "only_with_text": "only_text", "include_empty_reviews": "empty", "input_type": "kind",
     "max_reply_expand": "reply_limit", "headless": "headless", "disable_resources": "resources",
     "max_tabs": "tabs", "area": "area", "detail_limit": "detail_limit",
+    "rating": "score", "media": "media", "only_discount": "discount", "detail": "detail",
+    "price_min": "price_min", "price_max": "price_max",
 }
 
 
@@ -295,7 +365,7 @@ def method_rows(job):
         rows.append(("Urutan", SCHOLAR_SORTS[mode][params["sort"]]))
         if params.get("year_from") or params.get("year_to"):
             rows.append(("Tahun publikasi", f"{params.get('year_from') or '…'} – {params.get('year_to') or '…'}"))
-    if params.get("url_input"):
+    if params.get("url_input") and source not in {"shopee_ulasan", "tokopedia_ulasan"}:
         rows.append(("Video" if source == "youtube" else "Lokasi", params["url_input"]))
     rows += [(name, params[key]) for key, name in TARGETS.items() if params.get(key)]
     if source == "news" and params.get("portal_keys"):
@@ -309,6 +379,23 @@ def method_rows(job):
         rows.append(("Rentang tanggal", f"{ui.short_date(start)} – {ui.short_date(end)}"))
     if params.get("sort") in SORTS.get(source, {}):
         rows.append(("Urutan", SORTS[source][params["sort"]][0]))
+    if source in {"shopee_produk", "tokopedia_produk"}:
+        if params.get("sort") in PRODUCT_SORTS:
+            rows.append(("Urutan", PRODUCT_SORTS[params["sort"]][0]))
+        low, high = params.get("price_min") or 0, params.get("price_max") or 0
+        if low or high:
+            rows.append(("Rentang harga", f"Rp{ui.fmt(low or 0)} – Rp{ui.fmt(high)}"
+                         if high else f"mulai Rp{ui.fmt(low)}"))
+        rows.append(("Hanya diskon", "Ya" if params.get("only_discount") else "Tidak"))
+        rows.append(("Detail produk", "Ya" if params.get("detail") else "Tidak"))
+    if source in {"shopee_ulasan", "tokopedia_ulasan"}:
+        try:
+            products = load(source).parse_products(params.get("url_input", ""))
+            rows.append(("Produk", tr("{0} URL", ui.fmt(len(products)))))
+        except ValueError:
+            pass
+        rows.append(("Filter bintang", f"{params['rating']} ★" if params.get("rating") else "Semua"))
+        rows.append(("Media", "Foto/video saja" if params.get("media") else "Semua"))
     if params.get("method") in METHODS.get(source, {}):
         rows.append(("Cara pengambilan", METHODS[source][params["method"]][0]))
     if source == "appstore":
@@ -415,8 +502,10 @@ def seed_form(source, params, project):
             state[_key(source, FIELDS[name])] = value
         elif name in LIMITS:
             state[_key(source, "count")] = value
-    if source in {"playstore", "appstore"}:
+    if source in {"playstore", "appstore", "shopee_ulasan", "tokopedia_ulasan"}:
         state[_key(source, "score")] = params.get("score") or 0
+    if source in {"shopee_ulasan", "tokopedia_ulasan"} and params.get("url_input"):
+        state[_key(source, "urls")] = params["url_input"]
     if source == "gmaps_places":
         state[_key(source, "detail")] = bool(params.get("detail_limit"))
     start, end = _as_date(params.get("start_date")), _as_date(params.get("end_date"))
@@ -450,6 +539,19 @@ def summary_lines(source, mode, params):
                   if key in params), None)
     if limit is not None:
         lines.append(("Jumlah data maksimum", "sebanyak tersedia" if limit == 0 else ui.fmt(limit)))
+    if source in {"shopee_produk", "tokopedia_produk"}:
+        if params.get("sort") in PRODUCT_SORTS:
+            lines.append(("Urutan", tr(PRODUCT_SORTS[params["sort"]][0])))
+        low, high = params.get("price_min") or 0, params.get("price_max") or 0
+        if low or high:
+            lines.append(("Rentang harga", f"Rp{ui.fmt(low or 0)} – Rp{ui.fmt(high)}"
+                          if high else f"mulai Rp{ui.fmt(low)}"))
+        lines.append(("Hanya diskon", "Ya" if params.get("only_discount") else "Tidak"))
+        lines.append(("Detail produk", "Ya" if params.get("detail") else "Tidak"))
+    if source in {"shopee_ulasan", "tokopedia_ulasan"}:
+        lines.append(("Filter bintang", f"{params['rating']} ★" if params.get("rating") else "Semua"))
+        lines.append(("Media", "Foto/video saja" if params.get("media") else "Semua"))
+        lines.append(("Balasan penjual", "Disertakan" if params.get("include_replies") else "Tidak"))
     if params.get("detail_limit"):
         lines.append(("Detail per tempat", tr("{0} tempat", ui.fmt(params['detail_limit']))))
     if "max_minutes" in params:
@@ -505,10 +607,14 @@ def validate(source, params):
         "instagram": ["post_input", "query"], "playstore": ["app_id"], "appstore": ["app_id"],
         "threads": ["keyword"], "x": ["keyword", "username", "tweet_url"],
         "youtube": ["url_input"],
+        "shopee_produk": ["keyword"], "shopee_ulasan": ["url_input"],
+        "tokopedia_produk": ["keyword"], "tokopedia_ulasan": ["url_input"],
     }
-    for key in item_keys[source]:
+    for key in item_keys.get(source, []):
         if key in params and not params[key].strip():
             raise ValueError(tr("Isi input pencarian terlebih dahulu."))
+    if source in {"shopee_ulasan", "tokopedia_ulasan"}:
+        load(source).parse_products(params["url_input"])  # URL tanpa shopid/itemid ditolak sebelum browser dibuka
     if source == "news" and not params["portal_keys"]:
         raise ValueError(tr("Pilih minimal satu portal."))
     if "start_date" in params and source != "instagram" and not (params["start_date"] and params["end_date"]):
@@ -525,6 +631,18 @@ def validate(source, params):
         country = params["country"]
         if len(country) != 2 or not country.isascii() or not country.isalpha():
             raise ValueError(tr("Kode negara harus terdiri dari dua huruf."))
+
+
+def group_switch(source):
+    """On a source that shares a catalogue row with others, a switch to move between them."""
+    from workspace_app.studio import GROUPED, GROUPS
+    if source not in GROUPED:
+        return
+    members = GROUPS[GROUPED[source]][1]
+    picked = st.segmented_control(tr("Jenis data"), members, default=source, required=True,
+                                  format_func=lambda key: tr(LABELS[key]), key=f"group-{source}", width="stretch")
+    if picked and picked != source:
+        st.switch_page(ui.pages()[picked])
 
 
 def source_page(manager, source):
@@ -548,6 +666,7 @@ def source_page(manager, source):
     ui.page_header(LABELS[source], CATALOG[source][2], back="scraping",
                    actions=login if source in LOGINS else None)
     ui.highlight_nav()
+    group_switch(source)
     scraper_form(manager, source, active, login_status)
 
     jobs = manager.list_jobs(source, limit=1)

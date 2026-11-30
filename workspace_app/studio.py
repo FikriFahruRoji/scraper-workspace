@@ -51,7 +51,23 @@ CATALOG = {
              "Ambil dataset OECD (inflasi, PDB, pajak, kesehatan, dan dataflow lain) per negara dan tahun lewat API SDMX"),
     "imf": (":material/account_balance:", "Ekonomi",
             "Ambil data ekonomi makro IMF (World Economic Outlook) beserta proyeksinya per negara"),
+    "shopee_produk": (":material/shopping_bag:", "Maps & Review",
+                      "Cari produk Shopee berdasarkan kata kunci: harga, terjual, rating, toko, dan detail"),
+    "shopee_ulasan": (":material/reviews:", "Maps & Review",
+                      "Kumpulkan ulasan produk Shopee dari URL produk: bintang, teks, variasi, foto, dan balasan penjual"),
+    "tokopedia_produk": (":material/storefront:", "Maps & Review",
+                         "Cari produk Tokopedia berdasarkan kata kunci: harga, diskon, rating, terjual, toko, dan detail"),
+    "tokopedia_ulasan": (":material/rate_review:", "Maps & Review",
+                         "Kumpulkan ulasan produk Tokopedia dari URL produk: bintang, teks, variasi, foto, dan balasan penjual"),
 }
+# Sources shown as one catalogue row. The first key is the row; its form page offers the others as a switch.
+GROUPS = {"bencana": ("Bencana", ("bencana", "usgs", "firms"),
+                      "Ambil data gempa (USGS), titik api satelit (NASA FIRMS), serta banjir, siklon, gunung api, "
+                      "kekeringan, dan longsor (GDACS & NASA EONET) dari satu menu"),
+          "worldbank": ("Ekonomi Makro", ("worldbank", "imf", "oecd"),
+                        "Ambil indikator ekonomi makro per negara dan tahun dari World Bank, IMF (World Economic "
+                        "Outlook beserta proyeksinya), dan OECD dari satu menu")}
+GROUPED = {member: head for head, (_, members, _) in GROUPS.items() for member in members}
 CATEGORIES = ["Media Sosial", "Berita", "Maps & Review", "Keuangan", "Akademik", "Ekonomi", "Lingkungan"]
 PAGE_SIZE = 8
 # Jobs whose rows are the output of an analysis. They are listed on Hasil Analisis.
@@ -93,8 +109,12 @@ def dataset_page(manager):
 
 def catalogue(manager):
     usage = {item["source"]: item for item in manager.inventory()}
-    entries = {key: CATALOG[key] for key in LABELS}
-    names = {key: tr(name) for key, name in LABELS.items()}
+    entries = {key: CATALOG[key] for key in LABELS if GROUPED.get(key, key) == key}
+    names = {key: tr(name) for key, name in LABELS.items() if key in entries}
+    for head, (name, members, text) in GROUPS.items():
+        entries[head] = (entries[head][0], entries[head][1], text)
+        names[head] = tr(name)
+        usage[head] = {"jobs": sum(usage.get(member, {}).get("jobs", 0) for member in members)}
     counts = {category: sum(entry[1] == category for entry in entries.values()) for category in CATEGORIES}
 
     with st.container(key="panel-catalogue-filter"):
@@ -401,9 +421,11 @@ def job_detail(manager, job_id, standalone=True):
 def summary_tab(job, rows, data_summary):
     source = job["source"]
     if source == "preprocessing":
-        from workspace_app.preprocess_view import show_report
+        from workspace_app.preprocess_view import show_bot_check, show_report
         if report := job["metadata"].get("laporan"):
             show_report(report)
+            if side := job["metadata"].get("cek_bot"):
+                show_bot_check(side, "pp-dl-bot-" + job["id"])
         else:
             st.caption(tr("Belum ada laporan langkah untuk hasil ini."))
     elif source in ARCHIVE_LABELS or source == "google_scholar" or not rows:

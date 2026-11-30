@@ -3,7 +3,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from workspace_app.i18n import language, tr
+from workspace_app.i18n import tr
 
 from workspace_app import ui
 
@@ -17,5 +17,4 @@ def info_page():
                                                  icon=":material/recommend:")) if link else None,
                    split=(3, 2))
     # Static file shipped with the app: styles scoped to .peta, no scripts, no external resources.
-    path = MAP.with_name("analysis_map.en.html") if language() == "en" else MAP
-    st.html(path.read_text(encoding="utf-8"))
+    st.html(MAP.read_text(encoding="utf-8"))

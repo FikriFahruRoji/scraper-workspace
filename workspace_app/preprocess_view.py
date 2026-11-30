@@ -7,6 +7,7 @@ import streamlit as st
 
 from workspace_app.i18n import tr
 
+from workspace_app import botcheck
 from workspace_app import preprocess as pp
 from workspace_app import ui
 from workspace_app.excel import xlsx_bytes
@@ -34,7 +35,9 @@ REPORT_LABELS = {
     "hashtag": "Hashtag dihapus", "emoji": "Emoji", "kata_gaul": "Kata gaul diganti",
     "angka": "Angka dihapus", "stopword": "Stopword dihapus", "stemming": "Kata di-stem",
     "token_pendek": "Token pendek dibuang",
+    "bot_ditandai": "Baris terindikasi bot/spam", "bot_dibuang": "Bot/spam dibuang",
 }
+BOT_MODES = {"off": "Mati", "flag": "Tandai saja", "drop": "Buang di atas ambang"}
 TEXT_SETTINGS = ("extra_slang", "extra_stopwords", "keep_words")
 
 
@@ -55,6 +58,11 @@ def ensure_defaults():
     if KEY + "preset" not in st.session_state:
         st.session_state[KEY + "preset"] = next(iter(pp.PRESETS))
         apply_preset()
+    else:
+        # A session started before a setting existed lacks its key; fill only the missing ones.
+        for name, value in pp.PRESETS[st.session_state[KEY + "preset"]].items():
+            if name != "stopword_sources":
+                st.session_state.setdefault(KEY + name, value)
     for name in TEXT_SETTINGS:
         st.session_state.setdefault(KEY + name, "")
 
@@ -63,6 +71,7 @@ def current_config():
     state = st.session_state
     config = {name: state[KEY + name] for name in pp.LIGHT}
     config["min_length"] = int(config["min_length"])
+    config["bot_threshold"] = round(float(config["bot_threshold"]), 2)
     config["keep_negation"] = state[KEY + "keep_negation"]
     config["stopword_sources"] = [source for source in STOPWORD_SOURCES if state[f"{KEY}sw-{source}"]]
     config.update({name: state[KEY + name] for name in TEXT_SETTINGS})
@@ -268,6 +277,12 @@ def config_section():
     with st.expander(tr("Baris")):
         st.checkbox(tr("13. Buang baris yang kosong setelah diproses"), key=KEY + "drop_empty")
         st.checkbox(tr("Buang baris duplikat (berdasarkan teks bersih)"), key=KEY + "drop_duplicates")
+        mode = st.radio(tr("14. Cek bot/spam"), list(BOT_MODES), format_func=lambda k: tr(BOT_MODES[k]),
+                        horizontal=True, key=KEY + "bot_check")
+        st.slider(tr("Ambang skor"), 0.1, 1.0, step=0.05, key=KEY + "bot_threshold", disabled=mode == "off")
+        st.caption(tr(botcheck.NOTE))
+        st.caption(tr("Bobot: {0}.", " · ".join(f"{botcheck.REASONS[key]} {str(weight).replace('.', ',')}"
+                                                for key, weight in botcheck.WEIGHTS.items())))
     uploads = {"kata_gaul": slang_name, "stopword": stop_name}
     return slang_pairs, stop_words, uploads
 
@@ -283,6 +298,16 @@ def show_report(report):
     cols[2].metric(tr("Total token"), ui.fmt(report['total_token']), border=True)
     st.dataframe(pd.DataFrame([{"Langkah": REPORT_LABELS.get(key, key), "Jumlah": ui.fmt(value)}
                                for key, value in report.items()]), width="stretch", hide_index=True)
+
+
+def show_bot_check(side, key):
+    """Note, skipped-signal notices and the dropped-rows download for a bot/spam check."""
+    st.caption(tr(botcheck.NOTE))
+    for note in side.get("tanda_dilewati", []):
+        st.caption(note)
+    if side.get("baris_bot"):
+        st.download_button(tr("Unduh baris bot/spam yang dibuang (CSV)"), partial(csv_bytes, side["baris_bot"]),
+                           "preprocessing_bot_dibuang.csv", "text/csv", on_click="ignore", key=key)
 
 
 def preprocessing_origin(job):
@@ -303,6 +328,8 @@ def preprocessing_details(job):
     if report := job["metadata"].get("laporan"):
         with st.expander(tr("Laporan langkah"), expanded=True):
             show_report(report)
+    if side := job["metadata"].get("cek_bot"):
+        show_bot_check(side, KEY + "dl-bot-" + job["id"])
     with st.expander(tr("Konfigurasi")):
         st.dataframe(settings_table(job["params"].get("konfigurasi", {})), hide_index=True, width="stretch")
 
@@ -376,15 +403,18 @@ def preprocessing_page(manager):
                 st.error(str(exc))
         else:
             bar = st.progress(0.0, text=tr("Memproses…"))
-            output, report = pp.run(rows, data["columns"], config, resources,
+            side = {}
+            output, report = pp.run(rows, data["columns"], config, resources, side=side,
                                     progress=lambda done, total, _: bar.progress(done / total,
                                                                                  text=tr('{0} dari {1} baris', ui.fmt(done), ui.fmt(total))))
             bar.empty()
-            st.session_state[KEY + "result"] = {"rows": output, "report": report, "params": params}
+            st.session_state[KEY + "result"] = {"rows": output, "report": report, "params": params, "side": side}
 
     if result := st.session_state.get(KEY + "result"):
         st.header(tr("Hasil (tidak disimpan)"), anchor=False)
         show_report(result["report"])
+        if result.get("side"):
+            show_bot_check(result["side"], KEY + "dl-bot")
         st.dataframe(pd.DataFrame(result["rows"][:PREVIEW_ROWS]).drop(columns=["paragraphs"], errors="ignore"),
                      width="stretch", hide_index=True)
         cols = st.columns(3)

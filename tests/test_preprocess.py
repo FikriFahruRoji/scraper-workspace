@@ -129,3 +129,68 @@ def test_run_preserves_columns_that_collide_with_output_names():
     assert output[1]["teks_bersih_asli"] == "arsip"
     assert report["total_token"] == 3
     assert rows[0]["teks_bersih"] == "kurasi manual"
+
+
+COPY = "aplikasi ini sangat membantu sekali untuk belanja harian"
+
+
+def bot_rows():
+    return [{"username": "a", "ulasan": COPY}, {"username": "b", "ulasan": COPY},
+            {"username": "c", "ulasan": "jelek lambat terus error waktu bayar"}]
+
+
+def test_off_mode_leaves_output_unchanged():
+    out, report = pp.run(bot_rows(), ["ulasan"], config(LIGHT), pp.build_resources(config(LIGHT)))
+    assert "skor_bot" not in out[0] and "bot_ditandai" not in report
+
+
+def test_flag_mode_adds_columns_and_keeps_rows():
+    cfg = config(LIGHT, bot_check="flag", drop_duplicates=False)
+    out, report = pp.run(bot_rows(), ["ulasan"], cfg, pp.build_resources(cfg))
+    assert [r["skor_bot"] for r in out] == [0.5, 0.5, 0.0] and len(out) == 3
+    assert (report["bot_ditandai"], report["bot_dibuang"]) == (2, 0)
+
+
+def test_drop_mode_moves_rows_to_side_output():
+    cfg = config(LIGHT, bot_check="drop")
+    side = {}
+    out, report = pp.run(bot_rows(), ["ulasan"], cfg, pp.build_resources(cfg), side=side)
+    assert [r["username"] for r in out] == ["c"] and report["bot_dibuang"] == 2
+    assert [r["username"] for r in side["baris_bot"]] == ["a", "b"]
+    assert side["baris_bot"][0]["alasan_bot"] == "teks berulang lintas akun"
+
+
+def test_threshold_is_respected():
+    cfg = config(LIGHT, bot_check="drop", bot_threshold=0.6)
+    out, _ = pp.run(bot_rows(), ["ulasan"], cfg, pp.build_resources(cfg))
+    assert len(out) == 2  # 0.5 < 0.6 keeps both copies; drop_duplicates then removes one
+
+
+def test_bot_scoring_sees_rows_before_duplicates_are_dropped():
+    cfg = config(LIGHT, bot_check="flag")  # drop_duplicates is on in LIGHT
+    out, report = pp.run(bot_rows(), ["ulasan"], cfg, pp.build_resources(cfg))
+    assert out[0]["skor_bot"] == 0.5 and report["duplikat_dibuang"] == 1
+
+
+def test_run_stop_keeps_bot_columns_on_finished_rows():
+    stop = Event()
+    cfg = config(LIGHT, bot_check="flag")
+    rows = [{"username": f"u{n}", "t": f"kata {n}"} for n in range(5)]
+    out, _ = pp.run(rows, ["t"], cfg, pp.build_resources(cfg), batch=2,
+                    progress=lambda done, total, so_far: stop.set(), stop=stop)
+    assert len(out) == 2 and all("skor_bot" in row and "alasan_bot" in row for row in out)
+
+
+def test_bot_scoring_ignores_seller_reply_columns():
+    reply = " ".join(["terima kasih sudah berbelanja di toko kami semoga puas dan kembali lagi"] * 2)[:150]
+    reviews = ["mantap", "bagus", "barang bagus", "oke banget", "cepat sampai", "sesuai"]
+    rows = [{"username": f"u{i}", "ulasan": review, "balasan_penjual": reply} for i, review in enumerate(reviews)]
+    cfg = config(LIGHT, bot_check="flag", drop_duplicates=False)
+    out, _ = pp.run(rows, ["ulasan", "balasan_penjual"], cfg, pp.build_resources(cfg))
+    assert [r["skor_bot"] for r in out] == [0.0] * 6
+
+
+def test_bot_threshold_is_rounded_to_two_decimals():
+    cfg = config(LIGHT, bot_check="drop", bot_threshold=0.5000000001)
+    out, report = pp.run(bot_rows(), ["ulasan"], cfg, pp.build_resources(cfg))
+    assert report["bot_dibuang"] == 2 and [r["username"] for r in out] == ["c"]

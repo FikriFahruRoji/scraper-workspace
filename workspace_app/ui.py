@@ -13,7 +13,7 @@ import re
 
 import streamlit as st
 
-from workspace_app.i18n import language, tr
+from workspace_app.i18n import tr
 
 # Chart colors for plotly, readable on both surfaces (Streamlit's own charts follow the theme).
 CHART_ACCENT = "#2B93AE"
@@ -256,7 +256,8 @@ ICONS = Path(__file__).resolve().parent / "resources" / "icons"
 # stay readable. Sources without a logo of their own get a themed symbol instead.
 BRAND_COLORS = {"instagram": "#E4405F", "youtube": "#FF0000", "x": "#101820", "threads": "#101820",
                 "gmaps": "#4285F4", "gmaps_places": "#4285F4", "playstore": "#01875F", "appstore": "#0D96F6",
-                "google_scholar": "#4285F4"}
+                "google_scholar": "#4285F4", "shopee_produk": "#EE4D2D", "shopee_ulasan": "#EE4D2D",
+                "tokopedia_produk": "#03AC0E", "tokopedia_ulasan": "#03AC0E"}
 SVG_RE = re.compile(r'<svg[^>]*viewBox="([^"]+)"[^>]*>(.*)</svg>', re.S)
 
 
@@ -281,7 +282,9 @@ def _icon_uri(source):
 
 def source_chip(source):
     """HTML for the rounded icon that identifies a data source: its logo, or a symbol in the theme accent."""
-    uri = _icon_uri("gmaps" if source == "gmaps_places" else source)
+    shared = {"gmaps_places": "gmaps", "shopee_produk": "shopee", "shopee_ulasan": "shopee",
+              "tokopedia_produk": "tokopedia", "tokopedia_ulasan": "tokopedia"}
+    uri = _icon_uri(shared.get(source, source))
     if not uri:
         return ""
     if source in BRAND_COLORS:
@@ -292,7 +295,7 @@ def source_chip(source):
 def fmt(number):
     """Integer with Indonesian thousands separators: 102.424."""
     formatted = f"{int(number):,}"
-    return formatted if language() == "en" else formatted.replace(",", ".")
+    return formatted.replace(",", ".")
 
 
 def page_header(title, subtitle="", *, back=None, actions=None, split=(2, 1)):

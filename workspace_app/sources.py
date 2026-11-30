@@ -14,10 +14,13 @@ LABELS = {
     "playstore": "Play Store", "appstore": "App Store", "saham": "Saham", "threads": "Threads",
     "x": "X / Twitter", "youtube": "YouTube", "worldbank": "World Bank", "imf": "IMF",
     "oecd": "OECD", "usgs": "Gempa (USGS)", "firms": "Titik Api (NASA FIRMS)", "bencana": "Bencana (GDACS & EONET)", "pangan": "Harga Pangan (BI)", "openmeteo": "Cuaca (Open-Meteo)", "sinta": "SINTA",
+    "shopee_produk": "Shopee Produk", "shopee_ulasan": "Shopee Ulasan",
+    "tokopedia_produk": "Tokopedia Produk", "tokopedia_ulasan": "Tokopedia Ulasan",
 }
 # Every scraper lives in scrapers/<source>/. Only Google Scholar is a package of the app itself.
 FOLDERS = {key: key for key in LABELS if key != "google_scholar"}
-PROFILES = {"gmaps", "gmaps_places", "instagram", "threads", "x"}
+PROFILES = {"gmaps", "gmaps_places", "instagram", "threads", "x", "shopee_produk", "shopee_ulasan",
+            "tokopedia_produk", "tokopedia_ulasan"}
 ARCHIVE_LABELS = {"scholar": "Google Scholar (arsip)", "openalex": "OpenAlex (arsip)", "bmkg": "Gempa BMKG (arsip)"}
 OTHER_LABELS = {**ARCHIVE_LABELS, "preprocessing": "Preprocessing", "gabungan": "Gabungan", "sentimen": "Sentimen", "emosi": "Emosi & Toksisitas",
                 "bertopic": "Topik (BERTopic)", "ner": "Entitas Bernama"}
@@ -28,7 +31,8 @@ def label(source):
 
 
 # Google Maps keeps isolated browser profiles but offers no Google login.
-LOGINS = PROFILES - {"gmaps", "gmaps_places"}
+# Tokopedia pages are public, so they keep a profile but need no login button.
+LOGINS = PROFILES - {"gmaps", "gmaps_places", "tokopedia_produk", "tokopedia_ulasan"}
 FUNCTIONS = {
     "google_scholar": "collect",
     "news": "run_scrape", "gmaps": "scrape_reviews", "gmaps_places": "search_places",
@@ -37,6 +41,8 @@ FUNCTIONS = {
     "x": "scrape_tweets", "youtube": "scrape_comments",
     "worldbank": "scrape_indicators", "imf": "scrape_weo",
     "oecd": "collect_data", "usgs": "collect_earthquakes", "firms": "collect_hotspots", "bencana": "collect_disasters", "pangan": "collect_prices", "openmeteo": "collect_weather", "sinta": "collect_sinta",
+    "shopee_produk": "scrape_products", "shopee_ulasan": "scrape_reviews",
+    "tokopedia_produk": "scrape_products", "tokopedia_ulasan": "scrape_reviews",
 }
 
 

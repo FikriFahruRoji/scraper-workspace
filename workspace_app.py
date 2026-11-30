@@ -4,7 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from workspace_app.i18n import language_selector, tr
+from workspace_app.i18n import tr
 
 from workspace_app import ui
 from workspace_app.activity import activity
@@ -34,7 +34,6 @@ st.set_page_config(page_title="nOCturnal Scraper", page_icon=str(RESOURCES / "ic
 # not above the page content.
 with st.sidebar:
     ui.inject_css()
-    language_selector()
 st.logo(str(RESOURCES / "blank.svg"), size="large")
 
 

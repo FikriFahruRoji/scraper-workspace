@@ -53,8 +53,16 @@ ASPECT_PRESETS = {
         "fasilitas": ["fasilitas", "mushola", "musala", "kursi", "ac", "wifi"],
         "makanan": ["rasa", "enak", "makanan", "minuman", "porsi"],
     },
+    "Produk": {
+        "kualitas": ["kualitas", "bagus", "jelek", "awet", "rusak", "cacat", "bahan", "tebal", "tipis", "nyaman"],
+        "harga": ["harga", "mahal", "murah", "promo", "diskon", "worth"],
+        "pengiriman": ["kirim", "pengiriman", "kurir", "ekspedisi", "cepat", "lambat", "telat", "packing", "kemasan"],
+        "kesesuaian": ["sesuai", "deskripsi", "gambar", "foto", "ukuran", "size", "warna", "beda", "pas"],
+        "layanan": ["penjual", "seller", "cs", "respon", "balas", "ramah", "pelayanan"],
+    },
 }
-SOURCE_PRESETS = {"playstore": "Aplikasi", "appstore": "Aplikasi", "gmaps": "Tempat"}
+SOURCE_PRESETS = {"playstore": "Aplikasi", "appstore": "Aplikasi", "gmaps": "Tempat", "shopee_ulasan": "Produk",
+                  "tokopedia_ulasan": "Produk"}
 SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 

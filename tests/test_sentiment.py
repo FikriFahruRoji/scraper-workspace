@@ -74,6 +74,10 @@ def test_parse_aspects_skips_malformed_lines_and_merges_repeats():
     assert sn.parse_aspects(sn.format_aspects(sn.ASPECT_PRESETS["Tempat"])) == sn.ASPECT_PRESETS["Tempat"]
 
 
+def test_every_source_preset_has_an_aspect_dictionary():
+    assert set(sn.SOURCE_PRESETS.values()) <= set(sn.ASPECT_PRESETS)
+
+
 def test_star_classifier_needs_enough_labelled_reviews():
     rows = reviews(40)
     output, metadata = sn.run(rows, ["ulasan"], {"rating_column": "rating", "star": True}, FakeClassifier(),

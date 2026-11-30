@@ -386,6 +386,60 @@ def test_preprocessing_page_previews_and_switches_presets(tmp_path, monkeypatch)
     assert result["report"]["baris_masuk"] == 2 and result["params"]["masukan"]["sumber"] == "news"
 
 
+def test_ensure_defaults_fills_settings_missing_from_an_older_session(monkeypatch):
+    import streamlit as st
+    from workspace_app import preprocess as pp, preprocess_view as view
+    preset = next(iter(pp.PRESETS))
+    state = {"pp-preset": preset, "pp-lowercase": False}
+    monkeypatch.setattr(st, "session_state", state)
+    view.ensure_defaults()
+    assert state["pp-bot_check"] == "off" and state["pp-bot_threshold"] == 0.5
+    assert state["pp-lowercase"] is False  # existing choices are kept
+
+
+def test_preprocessing_job_keeps_dropped_bot_rows_in_metadata(tmp_path, monkeypatch):
+    from workspace_app import preprocess as pp
+    manager = _seeded_manager(tmp_path, monkeypatch)
+    copy = "aplikasi ini sangat membantu sekali untuk belanja harian"
+    rows = [{"username": "a", "ulasan": copy}, {"username": "b", "ulasan": copy},
+            {"username": "c", "ulasan": "jelek lambat terus error waktu bayar"}]
+    config = {**pp.LIGHT, **pp.DEFAULT_LISTS, "bot_check": "drop"}
+    job_id = manager.start_preprocessing({"kolom": ["ulasan"]}, rows, ["ulasan"], config,
+                                         pp.build_resources(config), project="Uji")
+    manager._thread.join(10)
+    job = manager.get(job_id)
+    assert job["status"] == "completed", job["message"]
+    assert job["count"] == 1
+    assert len(job["metadata"]["cek_bot"]["baris_bot"]) == 2
+    assert job["metadata"]["cek_bot"]["tanda_dilewati"] == ["posting beruntun: tidak ada kolom akun atau tanggal"]
+    off = {**config, "bot_check": "off"}
+    other = manager.start_preprocessing({"kolom": ["ulasan"]}, rows, ["ulasan"], off,
+                                        pp.build_resources(off), project="Uji")
+    manager._thread.join(10)
+    assert "cek_bot" not in manager.get(other)["metadata"]
+
+
+def test_saved_bot_check_job_shows_note_and_dropped_rows_download(tmp_path, monkeypatch):
+    from workspace_app import botcheck, preprocess as pp
+    manager = _seeded_manager(tmp_path, monkeypatch)
+    copy = "aplikasi ini sangat membantu sekali untuk belanja harian"
+    rows = [{"username": "a", "ulasan": copy}, {"username": "b", "ulasan": copy},
+            {"username": "c", "ulasan": "jelek lambat terus error waktu bayar"}]
+    config = {**pp.LIGHT, **pp.DEFAULT_LISTS, "bot_check": "drop"}
+    params = {"masukan": {"jenis": "berkas", "berkas": "data.csv"}, "kolom": ["ulasan"], "konfigurasi": config}
+    manager.start_preprocessing(params, rows, ["ulasan"], config, pp.build_resources(config), project="Uji")
+    manager._thread.join(10)
+    at = AppTest.from_file(_page_script(
+        tmp_path, "from workspace_app.studio import preprocessing_dataset_page\n"
+                  "preprocessing_dataset_page(st.session_state['manager'])\n"), default_timeout=60)
+    at.session_state["manager"] = manager
+    at.run()
+    next(button for button in at.button if button.label == "Buka").click().run()
+    assert not at.exception
+    assert any(botcheck.NOTE in caption.value for caption in at.caption)
+    assert "Unduh baris bot/spam yang dibuang (CSV)" in {b.label for b in at.get("download_button")}
+
+
 def test_preprocessing_dataset_opens_report_and_downloads(tmp_path, monkeypatch):
     from workspace_app import preprocess as pp
     manager = _seeded_manager(tmp_path, monkeypatch)
@@ -417,7 +471,11 @@ def test_scraping_catalogue_and_dataset_list_render(tmp_path, monkeypatch):
     at.run()
     assert not at.exception
     assert at.title[0].value == "Lakukan Scraping"
-    assert sum(b.label == "Kumpulkan Data" for b in at.button) == len(sources.LABELS)
+    from workspace_app.studio import GROUPED
+    rows = [key for key in sources.LABELS if GROUPED.get(key, key) == key]
+    assert sum(b.label == "Kumpulkan Data" for b in at.button) == len(rows)
+    assert "open-usgs" not in {b.key for b in at.button} and "open-bencana" in {b.key for b in at.button}
+    assert {"open-imf", "open-oecd"}.isdisjoint(b.key for b in at.button) and "open-worldbank" in {b.key for b in at.button}
     at.text_input[0].input("youtube").run()
     assert [b.key for b in at.button if b.label == "Kumpulkan Data"] == ["open-youtube"]
 
@@ -1035,6 +1093,22 @@ chart(weather, "openmeteo")
     assert at.selectbox(key="nature-chart").options == ["suhu_maks_c", "hujan_mm"]
 
 
+def test_disaster_sources_share_one_form_with_a_source_switch(tmp_path):
+    code = """
+import streamlit as st
+from workspace_app.views import source_page
+from workspace_app.jobs import JobManager
+source_page(JobManager(PATH), SOURCE)
+"""
+    for source in ("bencana", "usgs", "firms", "worldbank", "imf"):
+        app = AppTest.from_string(f"PATH = {str(tmp_path / source)!r}\nSOURCE = {source!r}\n" + code,
+                                  default_timeout=30).run()
+        assert not app.exception
+        switch = app.get("button_group")[0]
+        assert switch.value == source
+        assert len(switch.options) == 3
+
+
 def test_every_catalogue_source_has_an_icon_chip():
     import base64
     import re
@@ -1061,5 +1135,23 @@ def test_source_catalogue_is_listed_alphabetically(tmp_path, monkeypatch):
     at.run()
     assert not at.exception
     shown = [button.key.removeprefix("open-") for button in at.button if (button.key or "").startswith("open-")]
-    expected = sorted(sources.LABELS, key=lambda key: sources.LABELS[key].casefold())
-    assert shown == expected
+    from workspace_app.studio import GROUPED, GROUPS
+    names = {key: GROUPS[key][0] if key in GROUPS else name for key, name in sources.LABELS.items()
+             if GROUPED.get(key, key) == key}
+    assert shown == sorted(names, key=lambda key: names[key].casefold())
+
+
+def test_preprocessing_job_logs_before_bot_scoring(tmp_path, monkeypatch):
+    from workspace_app import preprocess as pp
+    manager = _seeded_manager(tmp_path, monkeypatch)
+    rows = [{"ulasan": "barang bagus sekali"}]
+    config = {**pp.LIGHT, **pp.DEFAULT_LISTS, "bot_check": "flag"}
+    job_id = manager.start_preprocessing({"kolom": ["ulasan"]}, rows, ["ulasan"], config,
+                                         pp.build_resources(config), project="Uji")
+    manager._thread.join(10)
+    assert "Menghitung skor bot/spam…" in manager.logs(job_id)
+    off = {**config, "bot_check": "off"}
+    other = manager.start_preprocessing({"kolom": ["ulasan"]}, rows, ["ulasan"], off,
+                                        pp.build_resources(off), project="Uji")
+    manager._thread.join(10)
+    assert "Menghitung skor bot/spam…" not in manager.logs(other)

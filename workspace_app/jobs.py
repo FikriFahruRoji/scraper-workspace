@@ -170,7 +170,8 @@ class JobManager:
             connection.close()
 
     def profile(self, source):
-        return self.directory / "profiles" / source
+        # Kedua sumber Shopee berbagi satu profil supaya login cukup sekali.
+        return self.directory / "profiles" / (source.split("_")[0] if source.startswith(("shopee", "tokopedia")) else source)
 
     def snapshot(self):
         with self._lock:
@@ -272,9 +273,15 @@ class JobManager:
                 log(f"{_fmt(done)} dari {_fmt(total)} baris diproses.")
                 checkpoint(output)
 
-            output, report = preprocess.run(rows, columns, config, resources, progress=progress, stop=stop)
+            side = {}
+            if config.get("bot_check", "off") != "off":
+                log("Menghitung skor bot/spam…")
+            output, report = preprocess.run(rows, columns, config, resources, progress=progress, stop=stop, side=side)
             log(f"Selesai: {_fmt(report['baris_keluar'])} baris disimpan.")
-            return output, {"laporan": report}, None
+            metadata = {"laporan": report}
+            if side:
+                metadata["cek_bot"] = side
+            return output, metadata, None
 
         return self.start(PREPROCESSING, params, project=project, work=work)
 

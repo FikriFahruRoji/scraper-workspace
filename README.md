@@ -33,7 +33,6 @@
 - **Local & private by default** — job history (SQLite), datasets, and browser login profiles stay on your disk.
 - **Stealth browser + manual login** — powered by Scrapling with isolated browser profiles for authenticated platforms.
 - **End-to-end research pipeline** — collect → merge → clean Indonesian/English text → analyze → export to Excel, CSV, or JSON with ready-to-cite method paragraphs.
-- **Bilingual interface** — switch between Indonesian (`id`) and English (`en`) directly in the sidebar.
 
 <details>
 <summary>Preview: Source catalog in the app</summary>
@@ -110,7 +109,7 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 
 | Family | Data Type | Built-in Analyses |
 | --- | --- | --- |
-| **A · Reviews** | Play Store, App Store, Google Maps Reviews | Indonesian RoBERTa sentiment, rating-trained TF-IDF + Logistic Regression, star–text mismatch (Cohen's κ), aspect sentiment, trends by month/version |
+| **A · Reviews** | Play Store, App Store, Google Maps Reviews, Shopee Ulasan, Tokopedia Ulasan | Indonesian RoBERTa sentiment, rating-trained TF-IDF + Logistic Regression, star–text mismatch (Cohen's κ), aspect sentiment, trends by month/version |
 | **B · Social Media** | Instagram, X, Threads, YouTube | Sentiment, Emotion (EmoT RoBERTa) & Toxicity (IndoBERTweet), Reply Network (PageRank, betweenness, Louvain + Gephi export), interaction inequality (Gini, Kruskal–Wallis), repeated text detection |
 | **C · News** | Indonesian News Portals | Distinct portal words (weighted log-odds), sentiment per portal (χ² + Cramér's V), NMF topics & BERTopic over time (UMAP + HDBSCAN + NPMI coherence) |
 | **D · Time Series** | Stocks, Food Prices, Weather | Rolling-origin forecast (AutoETS, AutoARIMA, MSTL vs naive), STL decomposition + ADF/KPSS, Ramadan/Eid effect, stock returns/RSI/MACD/GARCH(1,1), weather anomalies |
@@ -137,6 +136,10 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 | | **Google Maps Lokasi** | Places by keyword with address, rating, coordinates, and optional details |
 | | **Play Store** | Android app reviews by package ID |
 | | **App Store** | iOS app reviews by ID/URL and storefront (up to 500 recent or helpful reviews) |
+| | **Shopee Produk** | Products by keyword: price, discount, units sold, shop, and optional per-product detail |
+| | **Shopee Ulasan** | Product reviews from one or more product URLs: stars, text, variation, photos, and seller replies |
+| | **Tokopedia Produk** | Products by keyword: price, discount, rating, units sold, shop, and optional per-product detail |
+| | **Tokopedia Ulasan** | Product reviews from one or more product URLs: stars, text, variation, photos, and seller replies |
 | **Social Media** | **Instagram, Threads, X** | Posts, profiles, search results, or replies (with manual browser login support) |
 | | **YouTube** | Video comments and replies |
 | **Markets & Macro** | **Saham (Markets)** | Historical OHLCV, dividends, splits, crypto, and FX pairs (e.g. `USD/IDR`) |
@@ -160,6 +163,8 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 - **Public APIs:** World Bank, IMF, OECD, USGS, FIRMS archives, GDACS, EONET, Open-Meteo, and PIHPS BI require no API keys or login.
 - **SINTA:** Uses Scrapling Chrome impersonation on public pages. Shows 10 rotating document samples per list; use **Profil penulis** for aggregate metrics.
 - **Google Maps Lokasi:** Usually caps around 120 results per search. Enabling **Ambil detail tiap tempat** visits each place page for phone, website, plus code, and hours.
+- **Shopee Produk & Shopee Ulasan:** Shopee blocks plain HTTP and fresh browser sessions with a captcha, so log in once through **Login platform**; both menus share the same browser profile. Search results are limited to roughly 13–23 cards per keyword for automated sessions (Shopee ignores `page` and `sortBy` there), so sorting, price, and discount filters run on the collected cards. Reviews are read from the rendered product page six at a time and paged by clicking the next-page arrow, so products with thousands of reviews take longer; use **Batas waktu** or a smaller **Jumlah ulasan maksimum**.
+- **Tokopedia Produk & Tokopedia Ulasan:** Public pages need no login; both menus share one browser profile. Search and review lists come from Tokopedia's GraphQL responses, which are replayed page by page, so sorting, price, star, and media filters run on the collected rows. Products with tens of thousands of reviews can exceed the time limit; narrow the star/media filter or lower **Jumlah ulasan maksimum**.
 
 </details>
 

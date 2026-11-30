@@ -1,32 +1,26 @@
-from collections import Counter
 from pathlib import Path
-from string import Formatter
 
 from streamlit.testing.v1 import AppTest
 
-from workspace_app.i18n import _english
+from workspace_app.i18n import tr
+from workspace_app.ui import fmt
 
 
-def test_translated_templates_keep_fields():
-    def fields(template):
-        return Counter(name for _, name, _, _ in Formatter().parse(template) if name is not None)
-
-    for source, translated in _english().items():
-        assert fields(source) == fields(translated), source
+def test_tr_only_fills_placeholders():
+    assert tr("Dataset") == "Dataset"
+    assert tr("{0} baris tersimpan", "12") == "12 baris tersimpan"
 
 
-def test_language_switch_and_reload(tmp_path, monkeypatch):
+def test_numbers_use_indonesian_separators():
+    assert fmt(102424) == "102.424"
+
+
+def test_app_is_indonesian_only_without_a_language_selector(tmp_path, monkeypatch):
     monkeypatch.setenv("SCRAPER_WORKSPACE_DATA", str(tmp_path))
     script = Path(__file__).resolve().parents[1] / "workspace_app.py"
-    app = AppTest.from_file(str(script), default_timeout=20).run()
-    assert app.selectbox(key="workspace-language").value == "id"
-    app.selectbox(key="workspace-language").set_value("en").run()
+    app = AppTest.from_file(str(script), default_timeout=20)
+    app.query_params["lang"] = "en"  # an old bookmark keeps working, in Indonesian
+    app.run()
     assert not app.exception
-    assert app.query_params["lang"] == "en"
-    assert app.title[0].value == "Collect Data"  # the start page, Lakukan Scraping
-    reloaded = AppTest.from_file(str(script))
-    reloaded.query_params["lang"] = "en"
-    reloaded.run()
-    assert reloaded.selectbox(key="workspace-language").value == "en"
-    reloaded.selectbox(key="workspace-language").set_value("id").run()
-    assert reloaded.title[0].value == "Lakukan Scraping"
+    assert app.title[0].value == "Lakukan Scraping"
+    assert not [box for box in app.selectbox if box.key == "workspace-language"]

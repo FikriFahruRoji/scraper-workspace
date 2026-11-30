@@ -27,11 +27,13 @@ LIGHT = {
     "lowercase": True, "urls": "token", "hashtags": "strip", "emoji": "words", "numbers": "keep",
     "elongation": True, "slang": True, "punctuation": "keep", "stopwords": False, "stemming": False,
     "min_length": 0, "drop_empty": True, "drop_duplicates": True,
+    "bot_check": "off", "bot_threshold": 0.5,
 }
 FULL = {
     "lowercase": True, "urls": "remove", "hashtags": "strip", "emoji": "remove", "numbers": "remove",
     "elongation": True, "slang": True, "punctuation": "remove", "stopwords": True, "stemming": True,
     "min_length": 2, "drop_empty": True, "drop_duplicates": True,
+    "bot_check": "off", "bot_threshold": 0.5,
 }
 PRESETS = {"Ringan (model transformer)": LIGHT, "Lengkap (analisis kata)": FULL}
 DEFAULT_LISTS = {"stopword_sources": ["project"], "keep_negation": True}
@@ -41,6 +43,8 @@ TEXT_COLUMNS = {
     "google_scholar": ["Judul", "Ringkasan"],
     "news": ["title", "content"], "gmaps": ["ulasan"], "instagram": ["caption", "komentar"],
     "playstore": ["ulasan"], "appstore": ["judul", "ulasan"], "threads": ["text"], "x": ["text"], "youtube": ["komentar"],
+    "shopee_ulasan": ["ulasan", "balasan_penjual"],
+    "tokopedia_ulasan": ["ulasan", "balasan_penjual"],
 }
 
 URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
@@ -320,19 +324,23 @@ def new_stats():
                                        "angka", "stopword", "stemming", "token_pendek")})
 
 
-def run(rows, columns, config, resources, *, progress=None, stop=None, batch=2000):
+def run(rows, columns, config, resources, *, progress=None, stop=None, batch=2000, side=None):
     """Process rows; returns (output rows, step report).
 
     `progress(done, total, rows_so_far)` is called after every batch, and a set
-    `stop` event ends the run early with the rows finished so far.
+    `stop` event ends the run early with the rows finished so far. With the bot
+    check on, rows scored as bots are dropped (mode "drop") into `side["baris_bot"]`.
     """
+    bot_mode = config.get("bot_check", "off")
+    threshold = round(float(config.get("bot_threshold", 0.5)), 2)
     stats = new_stats()
     output, seen = [], set()
     empty = duplicates = 0
     total = len(rows)
     used_columns = {column for row in rows for column in row}
     original_columns = {}
-    for column in ("teks_bersih", "jumlah_token"):
+    bot_columns = ("skor_bot", "alasan_bot") if bot_mode != "off" else ()
+    for column in ("teks_bersih", "jumlah_token", *bot_columns):
         if column in used_columns:
             alias = f"{column}_asli"
             suffix = 2
@@ -341,10 +349,26 @@ def run(rows, columns, config, resources, *, progress=None, stop=None, batch=200
                 suffix += 1
             original_columns[column] = alias
             used_columns.add(alias)
+    scores = reasons = ()
+    dropped, flagged = [], 0
+    if bot_mode != "off":
+        from .botcheck import score_rows  # botcheck imports this module
+        own = [c for c in columns if not any(word in c.lower() for word in ("balasan", "reply"))] or columns
+        scores, reasons, skipped = score_rows(rows, [join_columns(row, own) for row in rows])
+        flagged = sum(score >= threshold for score in scores)
+        if side is not None:
+            side["tanda_dilewati"] = skipped
     for start in range(0, total, batch):
         if stop is not None and stop.is_set():
             break
-        for row in rows[start:start + batch]:
+        for index in range(start, min(start + batch, total)):
+            row = rows[index]
+            original = {original_columns.get(key, key): value for key, value in row.items()}
+            if bot_mode != "off":
+                original["skor_bot"], original["alasan_bot"] = scores[index], reasons[index]
+                if bot_mode == "drop" and scores[index] >= threshold:
+                    dropped.append(original)
+                    continue
             cleaned = clean_text(join_columns(row, columns), config, resources, stats)
             if config["drop_empty"] and not cleaned:
                 empty += 1
@@ -354,7 +378,6 @@ def run(rows, columns, config, resources, *, progress=None, stop=None, batch=200
                     duplicates += 1
                     continue
                 seen.add(cleaned)
-            original = {original_columns.get(key, key): value for key, value in row.items()}
             output.append({**original, "teks_bersih": cleaned, "jumlah_token": len(cleaned.split())})
         if progress:
             progress(min(start + batch, total), total, output)
@@ -363,4 +386,8 @@ def run(rows, columns, config, resources, *, progress=None, stop=None, batch=200
         "duplikat_dibuang": duplicates, "total_token": sum(row["jumlah_token"] for row in output),
         **dict(stats),
     }
+    if bot_mode != "off":
+        report.update(bot_ditandai=flagged, bot_dibuang=len(dropped))
+        if side is not None:
+            side["baris_bot"] = dropped
     return output, report
