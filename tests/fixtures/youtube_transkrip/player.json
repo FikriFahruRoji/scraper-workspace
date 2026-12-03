@@ -1,0 +1,7 @@
+{"playabilityStatus": {"status": "OK"},
+ "videoDetails": {"videoId": "dQw4w9WgXcQ", "title": "Harga Beras Hari Ini", "author": "Kanal Berita", "channelId": "UC123", "lengthSeconds": "60"},
+ "microformat": {"playerMicroformatRenderer": {"publishDate": "2026-11-30T05:00:00-08:00", "uploadDate": "2026-11-30T05:00:00-08:00"}},
+ "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
+   {"baseUrl": "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=id&name=", "name": {"simpleText": "Indonesia"}, "vssId": ".id", "languageCode": "id", "isTranslatable": true},
+   {"baseUrl": "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=id&kind=asr", "name": {"runs": [{"text": "Indonesia (dibuat otomatis)"}]}, "vssId": "a.id", "languageCode": "id", "kind": "asr", "isTranslatable": true}
+ ]}}}

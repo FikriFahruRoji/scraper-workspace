@@ -1,0 +1,7 @@
+{"wireMagic": "pb3", "events": [
+  {"tStartMs": 0, "dDurationMs": 60000, "id": 1, "wWinId": 1},
+  {"tStartMs": 0, "dDurationMs": 5200, "wWinId": 1, "segs": [{"utf8": "jadi"}, {"utf8": " kemarin", "tOffsetMs": 400}, {"utf8": " kita", "tOffsetMs": 900}, {"utf8": " bahas", "tOffsetMs": 1300}]},
+  {"tStartMs": 2100, "dDurationMs": 3100, "wWinId": 1, "aAppend": 1, "segs": [{"utf8": "\n"}]},
+  {"tStartMs": 2100, "dDurationMs": 6000, "wWinId": 1, "segs": [{"utf8": "harga"}, {"utf8": " beras", "tOffsetMs": 500}, {"utf8": " yang", "tOffsetMs": 900}, {"utf8": " naik", "tOffsetMs": 1400}]},
+  {"tStartMs": 20000, "dDurationMs": 3000, "wWinId": 1, "segs": [{"utf8": "terus"}, {"utf8": " di", "tOffsetMs": 300}, {"utf8": " daerah", "tOffsetMs": 600}]}
+]}
