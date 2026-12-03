@@ -76,7 +76,26 @@ def test_panel_segments_clean_and_time(transkrip):
     items = [{"waktu": "0.00", "teks": "[Musik]"}, {"waktu": "0.02", "teks": "Halo  semua.\nHari ini"},
              {"waktu": "rusak", "teks": "dibuang"}, {"waktu": "0.09", "teks": "kita bahas beras."}]
     assert transkrip.panel_segments(items, length_s=15) == [(2.0, 9.0, "Halo semua. Hari ini"),
-                                                            (9.0, 15.0, "kita bahas beras.")]
+                                                            (9.0, 14.0, "kita bahas beras.")]
+
+
+def test_noise_row_ends_the_row_before_it(transkrip):
+    items = [{"waktu": "0.00", "teks": "Halo."}, {"waktu": "0.05", "teks": "[Musik]"},
+             {"waktu": "1.35", "teks": "Lanjut."}]
+    assert transkrip.panel_segments(items, length_s=300) == [(0.0, 5.0, "Halo."), (95.0, 100.0, "Lanjut.")]
+
+
+def test_last_row_is_not_stretched_to_the_outro(transkrip):
+    assert transkrip.panel_segments([{"waktu": "0.10", "teks": "akhir."}], length_s=600) == [(10.0, 15.0, "akhir.")]
+    assert transkrip.panel_segments([{"waktu": "0.10", "teks": "akhir."}], length_s=12) == [(10.0, 12.0, "akhir.")]
+
+
+def test_music_break_acts_as_a_pause_for_unpunctuated_text(transkrip):
+    items = ([{"waktu": f"0.{t:02d}", "teks": "kata kata"} for t in range(0, 20, 2)]
+             + [{"waktu": "0.20", "teks": "[Musik]"}]
+             + [{"waktu": f"0.{t:02d}", "teks": "lagi lagi"} for t in range(30, 42, 2)])
+    pieces = transkrip.split_track(transkrip.panel_segments(items, length_s=60))
+    assert [(p[0], p[1]) for p in pieces] == [(0.0, 20.0), (30.0, 45.0)]
 
 
 def test_panel_last_row_without_length(transkrip):
@@ -244,7 +263,8 @@ def test_video_without_captions_is_not_clicked(transkrip, fake):
 def test_all_failed_is_an_error(transkrip, fake):
     fake({VIDEO_A: (make_player(VIDEO_A, captions=False), [], "clicked")})
     result = transkrip.scrape_transcripts(VIDEO_A)
-    assert result["error"] == "tanpa_hasil" and result["rows"] == []
+    assert result["rows"] == [] and result["error"] == result["message"]
+    assert VIDEO_A in result["error"] and "tanpa caption" in result["error"]
 
 
 def test_missing_button_or_empty_panel_is_gagal(transkrip, fake):

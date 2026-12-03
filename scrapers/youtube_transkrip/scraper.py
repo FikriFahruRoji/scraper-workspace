@@ -5,8 +5,8 @@ Untuk tiap video, browser stealth membuka halaman tonton, membaca daftar caption
 panel yang muncul (waktu mulai dan teks), persis seperti orang yang membuka panel itu.
 
 Pemecahan: teks panel digabung lalu dipotong per kalimat. Kalimat yang lebih panjang dari
-``WINDOW_MAX_S`` detik (biasanya teks tanpa tanda baca) dipotong ulang per jeda bicara: di jeda
-≥ ``WINDOW_GAP_S`` detik setelah jendela ≥ ``WINDOW_MIN_S`` detik, paling panjang ``WINDOW_MAX_S``.
+``WINDOW_MAX_S`` detik (biasanya teks tanpa tanda baca) dipotong ulang: di jeda ≥ ``WINDOW_GAP_S`` detik
+(misalnya baris "[Musik]") setelah jendela ≥ ``WINDOW_MIN_S`` detik, paling panjang ``WINDOW_MAX_S``.
 
 Catatan penting:
   - Panel memakai caption default video; bahasa lain tidak dapat dipilih dari panel versi sekarang.
@@ -39,7 +39,7 @@ MAX_VIDEOS = 50
 WINDOW_MIN_S = 15.0
 WINDOW_GAP_S = 1.5
 WINDOW_MAX_S = 35.0
-LAST_ROW_S = 5.0  # lama baris terakhir panel kalau durasi video tidak diketahui
+LAST_ROW_S = 5.0  # lama paling panjang baris terakhir panel (sisa video biasanya outro)
 MAX_RUNTIME_MIN = 30  # batas keras satu proses, apa pun pengaturannya
 PAGE_TIMEOUT_MS = 120_000
 PANEL_WAIT_MS = 750
@@ -156,23 +156,30 @@ def parse_timestamp(text: str) -> float:
 
 
 def panel_segments(items: list[dict], length_s: float = 0) -> list[Segment]:
-    """Baris panel menjadi (mulai, selesai, teks); selesai = mulai baris berikutnya."""
-    cues: list[list] = []
+    """Baris panel menjadi (mulai, selesai, teks).
+
+    Selesai = mulai baris panel berikutnya, termasuk baris derau seperti "[Musik]" yang lalu dibuang, sehingga
+    jeda musik menjadi jeda bicara. Baris terakhir paling lama ``LAST_ROW_S`` detik dan tidak melewati durasi video.
+    """
+    rows: list[tuple[float, str]] = []
     for item in items or []:
-        text = clean(item.get("teks"))
-        if not text or _NOISE_RE.match(text):
-            continue
         try:
             start = parse_timestamp(item.get("waktu") or "")
         except ValueError:
             continue
-        cues.append([start, start, text])
-    for current, following in zip(cues, cues[1:]):
-        current[1] = following[0]
-    if cues:
-        last = cues[-1]
-        last[1] = float(length_s) if length_s and length_s > last[0] else last[0] + LAST_ROW_S
-    return [(start, end, text) for start, end, text in cues]
+        rows.append((start, clean(item.get("teks"))))
+    segments: list[Segment] = []
+    for index, (start, text) in enumerate(rows):
+        if not text or _NOISE_RE.match(text):
+            continue
+        if index + 1 < len(rows):
+            end = rows[index + 1][0]
+        else:
+            end = start + LAST_ROW_S
+            if length_s and start < length_s < end:
+                end = float(length_s)
+        segments.append((start, end, text))
+    return segments
 
 
 # --------------------------------------------------------------------------- #
@@ -401,5 +408,5 @@ def scrape_transcripts(url_input: str, *, max_minutes: int = 10, headless: bool 
     if result["stop_reason"] == "waktu":
         result["message"] = f"Batas waktu {limit_min} menit tercapai. " + result["message"]
     if not rows and result["stop_reason"] == "selesai":
-        result["error"] = "tanpa_hasil"
+        result["error"] = result["message"]  # ditampilkan apa adanya: video mana yang gagal dan kenapa
     return result
