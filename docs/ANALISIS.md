@@ -79,7 +79,7 @@ Kolom akun dikenali dari `username` (Instagram, X, Threads) atau `nama`
 
 ### C. Berita — 10 portal, dan YouTube Transkrip
 
-Transkrip YouTube masuk keluarga ini: satu baris per kalimat (caption manual) atau per jeda bicara (caption otomatis), dikelompokkan per `channel`, atau per `judul_video` kalau semua video dari satu channel.
+Transkrip YouTube masuk keluarga ini: satu baris per kalimat dari panel transkrip YouTube (teks tanpa tanda baca dipotong per jeda bicara), dikelompokkan per `channel`, atau per `judul_video` kalau semua video dari satu channel.
 
 | Analisis | Metode / library | Syarat | Status |
 |---|---|---|---|

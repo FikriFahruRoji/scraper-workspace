@@ -1,16 +1,16 @@
-"""Transkrip (caption) video YouTube, dipecah per kalimat atau per jeda bicara.
+"""Transkrip video YouTube dari panel "Tampilkan transkrip", dipecah per kalimat.
 
-Caption diambil dari daftar ``captionTracks`` di halaman tonton (``ytInitialPlayerResponse``),
-lalu isinya dibaca dalam format ``json3`` lewat browser stealth yang sama dengan scraper komentar.
+Untuk tiap video, browser stealth membuka halaman tonton, membaca daftar caption dari
+``ytInitialPlayerResponse``, lalu menekan tombol "Tampilkan transkrip" di deskripsi dan membaca baris
+panel yang muncul (waktu mulai dan teks), persis seperti orang yang membuka panel itu.
 
-Pemecahan:
-  - Caption **manual** (bertanda baca) dipotong per kalimat. Kalimat yang lebih panjang dari
-    ``WINDOW_MAX_S`` dipotong ulang per jeda bicara.
-  - Caption **otomatis** (tanpa tanda baca) digabung menjadi jendela: dipotong di jeda
-    ≥ ``WINDOW_GAP_S`` detik setelah jendela ≥ ``WINDOW_MIN_S`` detik, paling panjang ``WINDOW_MAX_S``.
+Pemecahan: teks panel digabung lalu dipotong per kalimat. Kalimat yang lebih panjang dari
+``WINDOW_MAX_S`` detik (biasanya teks tanpa tanda baca) dipotong ulang per jeda bicara: di jeda
+≥ ``WINDOW_GAP_S`` detik setelah jendela ≥ ``WINDOW_MIN_S`` detik, paling panjang ``WINDOW_MAX_S``.
 
 Catatan penting:
-  - Endpoint caption YouTube tidak terdokumentasi resmi dan dapat berubah kapan saja.
+  - Panel memakai caption default video; bahasa lain tidak dapat dipilih dari panel versi sekarang.
+  - Tata letak halaman YouTube dapat berubah kapan saja sehingga tombol atau panel tidak ditemukan.
   - Aplikasi tidak memakai login dan tidak melewati CAPTCHA, verifikasi usia, atau kontrol akses.
     Video tanpa caption dilewati; tidak ada speech-to-text.
   - Gunakan hanya untuk video publik yang Anda berhak akses dan patuhi Ketentuan Layanan YouTube.
@@ -18,22 +18,19 @@ Catatan penting:
 
 from __future__ import annotations
 
-import html
-import json
 import re
 import time
 from datetime import datetime
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
-from stealth_transport import StealthTransport
+from scrapling.fetchers import StealthySession
 from youtube_common import (
     WATCH_URL,
     clean,
     extract_assignment,
     extract_video_id,
     joined_text,
-    load_watch_page,
     parse_video,
     playability_error,
 )
@@ -42,8 +39,13 @@ MAX_VIDEOS = 50
 WINDOW_MIN_S = 15.0
 WINDOW_GAP_S = 1.5
 WINDOW_MAX_S = 35.0
+LAST_ROW_S = 5.0  # lama baris terakhir panel kalau durasi video tidak diketahui
 MAX_RUNTIME_MIN = 30  # batas keras satu proses, apa pun pengaturannya
-WORD_TAIL_S = 0.5  # perkiraan lama kata terakhir pada caption otomatis yang berwaktu per kata
+PAGE_TIMEOUT_MS = 120_000
+PANEL_WAIT_MS = 750
+PANEL_TRIES = 20  # sekitar 15 detik menunggu panel terisi
+CLICK_WAIT_MS = 1000
+CLICK_TRIES = 15  # sekitar 15 detik menunggu tombol transkrip muncul
 
 Segment = tuple[float, float, str]
 
@@ -51,6 +53,32 @@ _SPLIT_INPUT_RE = re.compile(r"[\s,;]+")
 _NOISE_RE = re.compile(r"^\[[^\]]*\]$")
 _SENTENCE_END_RE = re.compile(r"[.?!…]+[\"')\]]*(?=\s)")
 _ABBREVIATIONS = {"dr", "dll", "dsb", "dst", "no", "hlm", "prof", "ir", "st", "jl", "bpk", "sdr", "mr", "mrs"}
+
+# Buka deskripsi lalu tekan tombol transkrip. Mengembalikan "clicked" atau alasan gagal.
+_CLICK_JS = r"""() => {
+  const expand = document.querySelector('#description-inline-expander #expand, tp-yt-paper-button#expand');
+  if (expand) expand.click();
+  const button = [...document.querySelectorAll('button')].find(
+    (b) => /tampilkan transkrip|show transcript/i.test(b.getAttribute('aria-label') || b.innerText || ''));
+  if (!button) return 'no button';
+  button.scrollIntoView();
+  button.click();
+  return 'clicked';
+}"""
+
+# Baris panel transkrip: [{waktu, teks}]. Panel versi lama (ytd-transcript-segment-renderer) juga dibaca.
+_ITEMS_JS = r"""() => {
+  const text = (el) => (el ? el.innerText || el.textContent || '' : '').trim();
+  const modern = [...document.querySelectorAll('transcript-segment-view-model')].map((row) => ({
+    waktu: text(row.querySelector('.ytwTranscriptSegmentViewModelTimestamp')),
+    teks: text(row.querySelector('span[role="text"]')),
+  }));
+  if (modern.length) return modern;
+  return [...document.querySelectorAll('ytd-transcript-segment-renderer')].map((row) => ({
+    waktu: text(row.querySelector('.segment-timestamp')),
+    teks: text(row.querySelector('.segment-text')),
+  }));
+}"""
 
 
 # --------------------------------------------------------------------------- #
@@ -98,43 +126,53 @@ def caption_tracks(player: Any) -> list[dict]:
     return tracks
 
 
-def _base_language(code: str) -> str:
-    return (code or "").split("-")[0].lower()
-
-
-def pick_track(tracks: list[dict], language: str = "id") -> Optional[dict]:
-    """Manual berbahasa ``language``, lalu otomatis berbahasa itu, lalu manual apa saja, lalu otomatis apa saja."""
-    wanted = _base_language(language)
-    for same_language, jenis in ((True, "manual"), (True, "auto"), (False, "manual"), (False, "auto")):
-        for track in tracks:
-            if track.get("jenis") == jenis and (not same_language or _base_language(track.get("bahasa")) == wanted):
-                return track
-    return None
+def default_track(player: Any) -> Optional[dict]:
+    """Caption yang ditampilkan panel: caption default trek audio utama, atau manual pertama, atau yang pertama."""
+    tracks = caption_tracks(player)
+    if not tracks:
+        return None
+    renderer = (player.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {}
+    audio = renderer.get("audioTracks") or []
+    try:
+        index = audio[int(renderer.get("defaultAudioTrackIndex") or 0)]["defaultCaptionTrackIndex"]
+        return tracks[int(index)]
+    except (IndexError, KeyError, TypeError, ValueError):
+        return next((track for track in tracks if track["jenis"] == "manual"), tracks[0])
 
 
 # --------------------------------------------------------------------------- #
-# json3
+# Panel rows
 # --------------------------------------------------------------------------- #
 
-def parse_json3(data: Any) -> list[Segment]:
-    """Potongan caption (mulai, selesai, teks) dengan teks yang sudah dibersihkan."""
+def parse_timestamp(text: str) -> float:
+    """Detik dari waktu panel: "0.18" atau "0:18" (menit, detik), "1.02.03" (jam, menit, detik)."""
+    parts = re.split(r"[.:]", clean(text))
+    if not 2 <= len(parts) <= 3 or not all(part.isdigit() for part in parts):
+        raise ValueError(f"Waktu tidak dikenali: {text!r}")
+    seconds = 0
+    for part in parts:
+        seconds = seconds * 60 + int(part)
+    return float(seconds)
+
+
+def panel_segments(items: list[dict], length_s: float = 0) -> list[Segment]:
+    """Baris panel menjadi (mulai, selesai, teks); selesai = mulai baris berikutnya."""
     cues: list[list] = []
-    for event in (data or {}).get("events") or []:
-        segs = event.get("segs")
-        if not segs or event.get("aAppend"):
-            continue
-        text = clean(html.unescape("".join(str(seg.get("utf8") or "") for seg in segs)))
+    for item in items or []:
+        text = clean(item.get("teks"))
         if not text or _NOISE_RE.match(text):
             continue
-        start = int(event.get("tStartMs") or 0) / 1000
-        if len(segs) > 1:
-            end = start + int(segs[-1].get("tOffsetMs") or 0) / 1000 + WORD_TAIL_S
-        else:
-            end = start + int(event.get("dDurationMs") or 0) / 1000
-        cues.append([start, end, text])
+        try:
+            start = parse_timestamp(item.get("waktu") or "")
+        except ValueError:
+            continue
+        cues.append([start, start, text])
     for current, following in zip(cues, cues[1:]):
-        current[1] = min(current[1], following[0])
-    return [(round(start, 3), round(end, 3), text) for start, end, text in cues]
+        current[1] = following[0]
+    if cues:
+        last = cues[-1]
+        last[1] = float(length_s) if length_s and length_s > last[0] else last[0] + LAST_ROW_S
+    return [(start, end, text) for start, end, text in cues]
 
 
 # --------------------------------------------------------------------------- #
@@ -200,10 +238,8 @@ def window_segments(segments: list[Segment]) -> list[Segment]:
     return pieces
 
 
-def split_track(segments: list[Segment], jenis: str) -> list[Segment]:
-    """Manual: per kalimat, kalimat yang terlalu panjang dipotong per jeda. Otomatis: per jeda."""
-    if jenis != "manual":
-        return window_segments(segments)
+def split_track(segments: list[Segment]) -> list[Segment]:
+    """Per kalimat; kalimat yang lebih panjang dari WINDOW_MAX_S detik dipotong per jeda bicara."""
     pieces: list[Segment] = []
     for sentence, covered in _sentences_with_cues(segments):
         if sentence[1] - sentence[0] > WINDOW_MAX_S and len(covered) > 1:
@@ -239,11 +275,38 @@ def _rows(video_id: str, player: Any, track: dict, pieces: list[Segment]) -> lis
     ))) for index, (start, end, text) in enumerate(pieces, 1)]
 
 
-def _transcribe(session: Any, video_id: str, language: str, log: Callable[[str], None]) -> tuple[dict, list[dict]]:
+def _read_panel(page: Any) -> list[dict]:
+    """Baris panel setelah jumlahnya berhenti bertambah; kosong kalau panel tidak terisi."""
+    items: list[dict] = []
+    for _ in range(PANEL_TRIES):
+        page.wait_for_timeout(PANEL_WAIT_MS)
+        found = page.evaluate(_ITEMS_JS) or []
+        if found and len(found) == len(items):
+            return found
+        items = found
+    return items
+
+
+def _transcribe(session: Any, video_id: str, log: Callable[[str], None]) -> tuple[dict, list[dict]]:
     """(status video, baris) untuk satu video."""
     info = {"video_id": video_id, "judul_video": "", "status": "gagal", "jenis_caption": "", "bahasa": "", "baris": 0}
-    player = extract_assignment(load_watch_page(session, WATCH_URL.format(video_id=video_id)),
-                                "ytInitialPlayerResponse")
+    state: dict[str, Any] = {}
+
+    def action(page: Any) -> None:
+        player = extract_assignment(page.content(), "ytInitialPlayerResponse")
+        state["player"] = player
+        if not isinstance(player, dict) or playability_error(player) or default_track(player) is None:
+            return
+        for _ in range(CLICK_TRIES):
+            state["click"] = page.evaluate(_CLICK_JS)
+            if state["click"] == "clicked":
+                break
+            page.wait_for_timeout(CLICK_WAIT_MS)
+        if state["click"] == "clicked":
+            state["items"] = _read_panel(page)
+
+    session.fetch(WATCH_URL.format(video_id=video_id), page_action=action, timeout=PAGE_TIMEOUT_MS)
+    player = state.get("player")
     if not isinstance(player, dict):
         log(f"⚠️ {video_id}: data halaman YouTube tidak ditemukan.")
         return info, []
@@ -253,20 +316,25 @@ def _transcribe(session: Any, video_id: str, language: str, log: Callable[[str],
         info["status"] = "perlu_login" if blocked == "login_required" else "tidak_tersedia"
         log(f"⚠️ {video_id}: {STATUS_TEXT[info['status']]}, dilewati.")
         return info, []
-    track = pick_track(caption_tracks(player), language)
+    track = default_track(player)
     if track is None:
         info["status"] = "tanpa_caption"
         log(f"⚠️ {video_id}: video ini tidak punya caption, dilewati.")
         return info, []
     info.update(jenis_caption=track["jenis"], bahasa=track["bahasa"])
-    response = session.get(track["url"] + "&fmt=json3", timeout=30)
-    body = getattr(response, "text", "") or ""
-    if getattr(response, "status", 0) != 200 or not body.strip():
-        log(f"⚠️ {video_id}: YouTube mengembalikan caption kosong.")
+    if state.get("click") != "clicked":
+        log(f"⚠️ {video_id}: tombol \"Tampilkan transkrip\" tidak ditemukan.")
         return info, []
-    pieces = split_track(parse_json3(json.loads(body)), track["jenis"])
+    try:
+        length = float((player.get("videoDetails") or {}).get("lengthSeconds") or 0)
+    except (TypeError, ValueError):
+        length = 0.0
+    pieces = split_track(panel_segments(state.get("items") or [], length))
     rows = _rows(video_id, player, track, pieces)
-    info.update(status="ok" if rows else "gagal", baris=len(rows))
+    if not rows:
+        log(f"⚠️ {video_id}: panel transkrip kosong.")
+        return info, []
+    info.update(status="ok", baris=len(rows))
     log(f"✅ {info['judul_video']}: {len(rows)} baris (caption {track['jenis']}, {track['bahasa']}).")
     return info, rows
 
@@ -278,11 +346,10 @@ def _summary(videos: list[dict], rows: list[dict], total: int) -> str:
     return text + (f" Gagal: {', '.join(failed)}." if failed else "")
 
 
-def scrape_transcripts(url_input: str, *, language: str = "id", max_minutes: int = 10,
-                       headless: bool = True, real_chrome: bool = True,
+def scrape_transcripts(url_input: str, *, max_minutes: int = 10, headless: bool = True, real_chrome: bool = True,
                        log_cb: Optional[Callable[[str], None]] = None, stop_event: Optional[Any] = None,
                        checkpoint_cb: Optional[Callable[[list], None]] = None, **_ignored: Any) -> dict:
-    """Ambil transkrip beberapa video YouTube menjadi satu dataset, satu baris per kalimat atau jendela.
+    """Ambil transkrip beberapa video YouTube menjadi satu dataset, satu baris per kalimat.
 
     Mengembalikan dict berisi ``rows``, ``videos`` (status tiap video), ``stop_reason``
     (``selesai``, ``dihentikan``, atau ``waktu``), ``error``, ``message``, dan ``diambil_pada``.
@@ -306,8 +373,8 @@ def scrape_transcripts(url_input: str, *, language: str = "id", max_minutes: int
     started = time.monotonic()
     rows: list[dict] = []
     videos: list[dict] = []
-    log(f"🎬 {len(video_ids)} video, bahasa caption: {language or 'id'}")
-    with StealthTransport(headless=headless, real_chrome=real_chrome, timeout=30) as session:
+    log(f"🎬 {len(video_ids)} video")
+    with StealthySession(headless=headless, real_chrome=real_chrome, locale="id-ID") as session:
         for number, video_id in enumerate(video_ids, 1):
             if stop_event is not None and stop_event.is_set():
                 result["stop_reason"] = "dihentikan"
@@ -319,12 +386,12 @@ def scrape_transcripts(url_input: str, *, language: str = "id", max_minutes: int
                 break
             log(f"🔗 [{number}/{len(video_ids)}] {video_id}")
             try:
-                info, found = _transcribe(session, video_id, language or "id", log)
+                info, found = _transcribe(session, video_id, log)
             except Exception as exc:  # noqa: BLE001
                 info = {"video_id": video_id, "judul_video": "", "status": "gagal", "jenis_caption": "",
                         "bahasa": "", "baris": 0}
                 found = []
-                log(f"⚠️ {video_id}: gagal diambil ({exc}).")
+                log(f"⚠️ {video_id}: gagal diambil ({str(exc).splitlines()[0][:200]}).")
             videos.append(info)
             rows.extend(found)
             if found and checkpoint_cb:

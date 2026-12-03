@@ -81,3 +81,14 @@ supaya bisa dianalisis bareng data lain di pipeline yang sudah ada (sentimen, to
 
 - Detail pemisah kalimat (singkatan seperti "dr.", "dll.", angka desimal).
 - Pesan error per video dan ringkasan job.
+
+## Revisi 2026-12-03 (setelah uji live)
+
+- URL caption (`timedtext`) sekarang memuat `exp=xpe` dan mengembalikan isi kosong tanpa token bukti asal
+  dari pemutar YouTube. Jalur `fmt=json3` tidak dipakai lagi.
+- Disetujui pengguna: transkrip dibaca dari panel **Tampilkan transkrip** di halaman video, lewat browser
+  (klik tombol, baca baris panel), seperti orang yang membuka panel itu. Tidak ada token yang diakali.
+- Panel versi sekarang tidak punya pemilih bahasa, jadi input bahasa dihapus. Kolom `bahasa` dan
+  `jenis_caption` diambil dari trek caption default di `ytInitialPlayerResponse`.
+- Teks panel sudah bertanda baca, termasuk caption otomatis. Semua video dipecah per kalimat; kalimat > 35 detik
+  dipotong per jeda bicara (aturan jendela yang sama). `selesai_detik` = waktu mulai baris panel berikutnya.

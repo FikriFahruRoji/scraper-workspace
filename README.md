@@ -142,7 +142,7 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 | | **Tokopedia Ulasan** | Product reviews from one or more product URLs: stars, text, variation, photos, and seller replies |
 | **Social Media** | **Instagram, Threads, X** | Posts, profiles, search results, or replies (with manual browser login support) |
 | | **YouTube** | Video comments and replies |
-| | **YouTube Transkrip** | Captions of up to 50 videos per run, split into sentences (manual captions) or speech-pause windows (auto captions) with timestamps |
+| | **YouTube Transkrip** | Transcripts of up to 50 videos per run, one row per sentence with start time and a timestamped link |
 | **Markets & Macro** | **Saham (Markets)** | Historical OHLCV, dividends, splits, crypto, and FX pairs (e.g. `USD/IDR`) |
 | | **Harga Pangan (BI)** | Daily prices for 21 food staples from PIHPS Bank Indonesia |
 | | **World Bank** | Development indicators (GDP, inflation, population, etc.) by country and year |
@@ -164,7 +164,7 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 - **Public APIs:** World Bank, IMF, OECD, USGS, FIRMS archives, GDACS, EONET, Open-Meteo, and PIHPS BI require no API keys or login.
 - **SINTA:** Uses Scrapling Chrome impersonation on public pages. Shows 10 rotating document samples per list; use **Profil penulis** for aggregate metrics.
 - **Google Maps Lokasi:** Usually caps around 120 results per search. Enabling **Ambil detail tiap tempat** visits each place page for phone, website, plus code, and hours.
-- **YouTube Transkrip:** Reads the captions YouTube already has (manual or auto-generated); videos without captions are skipped, with no speech-to-text. Manual captions become one row per sentence; auto captions, which have no punctuation, become windows of about 15–35 s cut at speech pauses. Results are analysed as family C, grouped by channel (or by video when all come from one channel).
+- **YouTube Transkrip:** Opens each video and reads YouTube's own **Tampilkan transkrip** panel, so it uses the video's default caption track (manual or auto-generated); other languages cannot be chosen there. Videos without captions are skipped, with no speech-to-text. Rows are split into sentences; text without punctuation (song lyrics, some auto captions) is cut at speech pauses into windows of about 15–35 s. Expect about 10–20 s per video. Results are analysed as family C, grouped by channel (or by video when all come from one channel).
 - **Shopee Produk & Shopee Ulasan:** Shopee blocks plain HTTP and fresh browser sessions with a captcha, so log in once through **Login platform**; both menus share the same browser profile. Search results are limited to roughly 13–23 cards per keyword for automated sessions (Shopee ignores `page` and `sortBy` there), so sorting, price, and discount filters run on the collected cards. Reviews are read from the rendered product page six at a time and paged by clicking the next-page arrow, so products with thousands of reviews take longer; use **Batas waktu** or a smaller **Jumlah ulasan maksimum**.
 - **Tokopedia Produk & Tokopedia Ulasan:** Public pages need no login; both menus share one browser profile. Search and review lists come from Tokopedia's GraphQL responses, which are replayed page by page, so sorting, price, star, and media filters run on the collected rows. Products with tens of thousands of reviews can exceed the time limit; narrow the star/media filter or lower **Jumlah ulasan maksimum**.
 

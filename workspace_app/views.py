@@ -279,12 +279,9 @@ def params_for(source, mode):
         urls = st.text_area(tr("Link atau ID video YouTube"), key=k("urls"),
                             placeholder="https://www.youtube.com/watch?v=…", height=120, **_initial(k("urls"), ""),
                             help=tr("Satu link per baris, maksimal 50 video."))
-        language = text(source, "language", tr("Bahasa caption"), "id",
-                        help=tr("Kode bahasa caption, misalnya id atau en. Kalau tidak tersedia, caption lain "
-                                "yang ada akan dipakai."))
-        st.caption(tr("Caption manual dipecah per kalimat; caption otomatis dipecah per jeda bicara "
-                      "(sekitar 15–35 detik)."))
-        return dict(url_input=urls, language=language.strip(), max_minutes=time_limit(source))
+        st.caption(tr("Transkrip dibaca dari panel \"Tampilkan transkrip\" YouTube (caption default video) dan "
+                      "dipecah per kalimat. Video tanpa caption dilewati."))
+        return dict(url_input=urls, max_minutes=time_limit(source))
     if source == "threads":
         keyword = text(source, "keyword", tr("Kata kunci pencarian"), placeholder=tr("Contoh: timnas"))
         start, end = date_bounds(source)
@@ -412,7 +409,6 @@ def method_rows(job):
             rows.append(("Video", tr("{0} video", ui.fmt(len(videos)))))
         except ValueError:
             pass
-        rows.append(("Bahasa caption", params.get("language") or "id"))
     if params.get("method") in METHODS.get(source, {}):
         rows.append(("Cara pengambilan", METHODS[source][params["method"]][0]))
     if source == "appstore":
@@ -633,9 +629,7 @@ def validate(source, params):
     if source in {"shopee_ulasan", "tokopedia_ulasan"}:
         load(source).parse_products(params["url_input"])
     if source == "youtube_transkrip":
-        load(source).parse_videos(params["url_input"])  # link yang bukan video ditolak sebelum browser dibuka
-        if not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z]{2,4})?", params.get("language") or ""):
-            raise ValueError(tr("Kode bahasa caption tidak dikenali."))  # URL tanpa shopid/itemid ditolak sebelum browser dibuka
+        load(source).parse_videos(params["url_input"])  # link yang bukan video ditolak sebelum browser dibuka  # URL tanpa shopid/itemid ditolak sebelum browser dibuka
     if source == "news" and not params["portal_keys"]:
         raise ValueError(tr("Pilih minimal satu portal."))
     if "start_date" in params and source != "instagram" and not (params["start_date"] and params["end_date"]):
