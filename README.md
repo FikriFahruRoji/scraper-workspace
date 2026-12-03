@@ -4,12 +4,12 @@
 
 # Scraper Workspace
 
-**Collect data from 20 sources, clean Indonesian & multilingual text, and run research-grade analysis — locally and privately.**
+**Collect data from 25 sources, clean Indonesian & multilingual text, and run research-grade analysis — locally and privately.**
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/release/python-3119/)
 [![Streamlit 1.67](https://img.shields.io/badge/Streamlit-1.67.0-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![Scrapling 0.5.1](https://img.shields.io/badge/Scrapling-0.5.1-2E8B57)](https://github.com/D4Vinci/Scrapling)
-[![20 Sources](https://img.shields.io/badge/Data%20Sources-20-0A66C2)](#data-sources)
+[![25 Sources](https://img.shields.io/badge/Data%20Sources-25-0A66C2)](#data-sources)
 [![Local & Free](https://img.shields.io/badge/Local%20%26%20Free-No%20Tokens-success)](#why-scraper-workspace)
 
 [Download ZIP](https://github.com/FikriFahruRoji/scraper-workspace/archive/refs/heads/main.zip) ·
@@ -111,7 +111,7 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 | --- | --- | --- |
 | **A · Reviews** | Play Store, App Store, Google Maps Reviews, Shopee Ulasan, Tokopedia Ulasan | Indonesian RoBERTa sentiment, rating-trained TF-IDF + Logistic Regression, star–text mismatch (Cohen's κ), aspect sentiment, trends by month/version |
 | **B · Social Media** | Instagram, X, Threads, YouTube | Sentiment, Emotion (EmoT RoBERTa) & Toxicity (IndoBERTweet), Reply Network (PageRank, betweenness, Louvain + Gephi export), interaction inequality (Gini, Kruskal–Wallis), repeated text detection |
-| **C · News** | Indonesian News Portals | Distinct portal words (weighted log-odds), sentiment per portal (χ² + Cramér's V), NMF topics & BERTopic over time (UMAP + HDBSCAN + NPMI coherence) |
+| **C · News** | Indonesian News Portals, YouTube Transkrip | Distinct portal words (weighted log-odds), sentiment per portal (χ² + Cramér's V), NMF topics & BERTopic over time (UMAP + HDBSCAN + NPMI coherence) |
 | **D · Time Series** | Stocks, Food Prices, Weather | Rolling-origin forecast (AutoETS, AutoARIMA, MSTL vs naive), STL decomposition + ADF/KPSS, Ramadan/Eid effect, stock returns/RSI/MACD/GARCH(1,1), weather anomalies |
 | **E · Country Panel** | World Bank, IMF, OECD | Annual trends & CAGR, Pearson/Spearman indicator correlation, k-means country clustering, fixed-effects panel regression (`PanelOLS`) |
 | **F · Geospatial** | USGS, NASA FIRMS, Disasters, GMaps Places | Dynamic `pydeck` maps (Indonesia-first viewport, constant-pixel circles on zoom, Light/Dark/Voyager styles, hover tooltips), hexagon density, HDBSCAN spatial clustering, offline Indonesian province/district aggregation, Gutenberg–Richter b-value & depth profile |
@@ -142,6 +142,7 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 | | **Tokopedia Ulasan** | Product reviews from one or more product URLs: stars, text, variation, photos, and seller replies |
 | **Social Media** | **Instagram, Threads, X** | Posts, profiles, search results, or replies (with manual browser login support) |
 | | **YouTube** | Video comments and replies |
+| | **YouTube Transkrip** | Captions of up to 50 videos per run, split into sentences (manual captions) or speech-pause windows (auto captions) with timestamps |
 | **Markets & Macro** | **Saham (Markets)** | Historical OHLCV, dividends, splits, crypto, and FX pairs (e.g. `USD/IDR`) |
 | | **Harga Pangan (BI)** | Daily prices for 21 food staples from PIHPS Bank Indonesia |
 | | **World Bank** | Development indicators (GDP, inflation, population, etc.) by country and year |
@@ -163,6 +164,7 @@ Scraper Workspace automatically profiles your dataset and recommends suitable an
 - **Public APIs:** World Bank, IMF, OECD, USGS, FIRMS archives, GDACS, EONET, Open-Meteo, and PIHPS BI require no API keys or login.
 - **SINTA:** Uses Scrapling Chrome impersonation on public pages. Shows 10 rotating document samples per list; use **Profil penulis** for aggregate metrics.
 - **Google Maps Lokasi:** Usually caps around 120 results per search. Enabling **Ambil detail tiap tempat** visits each place page for phone, website, plus code, and hours.
+- **YouTube Transkrip:** Reads the captions YouTube already has (manual or auto-generated); videos without captions are skipped, with no speech-to-text. Manual captions become one row per sentence; auto captions, which have no punctuation, become windows of about 15–35 s cut at speech pauses. Results are analysed as family C, grouped by channel (or by video when all come from one channel).
 - **Shopee Produk & Shopee Ulasan:** Shopee blocks plain HTTP and fresh browser sessions with a captcha, so log in once through **Login platform**; both menus share the same browser profile. Search results are limited to roughly 13–23 cards per keyword for automated sessions (Shopee ignores `page` and `sortBy` there), so sorting, price, and discount filters run on the collected cards. Reviews are read from the rendered product page six at a time and paged by clicking the next-page arrow, so products with thousands of reviews take longer; use **Batas waktu** or a smaller **Jumlah ulasan maksimum**.
 - **Tokopedia Produk & Tokopedia Ulasan:** Public pages need no login; both menus share one browser profile. Search and review lists come from Tokopedia's GraphQL responses, which are replayed page by page, so sorting, price, star, and media filters run on the collected rows. Products with tens of thousands of reviews can exceed the time limit; narrow the star/media filter or lower **Jumlah ulasan maksimum**.
 
@@ -209,7 +211,7 @@ Output preserves original columns and appends `teks_bersih` and `jumlah_token` (
 ```text
 workspace_app.py        Streamlit entry point and navigation
 workspace_app/          Views, job queue, preprocessing, analysis modules, Google Scholar
-scrapers/               Source adapters (20 sources)
+scrapers/               Source adapters (25 sources)
 scrapers/_shared/       Shared stealth HTTP/browser transport
 tests/                  Automated unit & Streamlit AppTest suite
 tools/                  Performance checks and boundary builders

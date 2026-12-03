@@ -257,7 +257,8 @@ ICONS = Path(__file__).resolve().parent / "resources" / "icons"
 BRAND_COLORS = {"instagram": "#E4405F", "youtube": "#FF0000", "x": "#101820", "threads": "#101820",
                 "gmaps": "#4285F4", "gmaps_places": "#4285F4", "playstore": "#01875F", "appstore": "#0D96F6",
                 "google_scholar": "#4285F4", "shopee_produk": "#EE4D2D", "shopee_ulasan": "#EE4D2D",
-                "tokopedia_produk": "#03AC0E", "tokopedia_ulasan": "#03AC0E"}
+                "tokopedia_produk": "#03AC0E", "tokopedia_ulasan": "#03AC0E",
+                "youtube_transkrip": "#FF0000"}
 SVG_RE = re.compile(r'<svg[^>]*viewBox="([^"]+)"[^>]*>(.*)</svg>', re.S)
 
 
@@ -283,7 +284,8 @@ def _icon_uri(source):
 def source_chip(source):
     """HTML for the rounded icon that identifies a data source: its logo, or a symbol in the theme accent."""
     shared = {"gmaps_places": "gmaps", "shopee_produk": "shopee", "shopee_ulasan": "shopee",
-              "tokopedia_produk": "tokopedia", "tokopedia_ulasan": "tokopedia"}
+              "tokopedia_produk": "tokopedia", "tokopedia_ulasan": "tokopedia",
+              "youtube_transkrip": "youtube"}
     uri = _icon_uri(shared.get(source, source))
     if not uri:
         return ""

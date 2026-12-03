@@ -45,6 +45,7 @@ TEXT_COLUMNS = {
     "playstore": ["ulasan"], "appstore": ["judul", "ulasan"], "threads": ["text"], "x": ["text"], "youtube": ["komentar"],
     "shopee_ulasan": ["ulasan", "balasan_penjual"],
     "tokopedia_ulasan": ["ulasan", "balasan_penjual"],
+    "youtube_transkrip": ["teks"],
 }
 
 URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)

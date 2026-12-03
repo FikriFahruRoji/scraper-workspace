@@ -1,9 +1,8 @@
 """Unit tests for the YouTube transcript scraper (no browser, no network)."""
-import importlib.util
 import json
-import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from workspace_app import sources
@@ -15,22 +14,9 @@ def fixture(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
-def _load_scraper():
-    """The module as sources.load would import it (scrapers/_shared on sys.path), before the app registers it."""
-    path = sources.SCRAPERS / "youtube_transkrip" / "scraper.py"
-    spec = importlib.util.spec_from_file_location("_test_youtube_transkrip", path)
-    module = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(sources.SHARED))
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(sources.SHARED))
-    return module
-
-
 @pytest.fixture(scope="module")
 def transkrip():
-    return _load_scraper()
+    return sources.load("youtube_transkrip")
 
 
 @pytest.fixture
@@ -276,3 +262,72 @@ def test_invalid_input(transkrip, fake):
     result = transkrip.scrape_transcripts("https://vimeo.com/1")
     assert result["error"] == "invalid_url" and "vimeo" in result["message"]
     assert transport.urls == []
+
+
+# --------------------------------------------------------------------------- #
+# App wiring
+# --------------------------------------------------------------------------- #
+
+def test_registered_scraper_is_the_same_module():
+    assert callable(sources.load("youtube_transkrip").scrape_transcripts)
+    assert sources.FUNCTIONS["youtube_transkrip"] == "scrape_transcripts"
+
+
+def test_transcript_source_is_family_c():
+    from workspace_app import families
+    frame = pd.DataFrame({"teks": ["a"], "channel": ["K"], "judul_video": ["J"]})
+    assert families.detect({"source": "youtube_transkrip"}, frame)[0] == ["C"]
+
+
+def test_group_column_falls_back_to_video():
+    from workspace_app import news
+    one_channel = pd.DataFrame({"channel": ["K", "K"], "judul_video": ["A", "B"]})
+    assert news.group_column(one_channel) == "judul_video"
+    two = pd.DataFrame({"channel": ["K", "L"], "judul_video": ["A", "B"]})
+    assert news.group_column(two) == "channel"
+    news_like = pd.DataFrame({"portal": ["x", "y"], "channel": ["K", "L"]})
+    assert news.group_column(news_like) == "portal"
+
+
+def test_catalogue_groups_youtube():
+    from workspace_app import studio
+    assert studio.GROUPED["youtube_transkrip"] == "youtube" and studio.GROUPED["youtube"] == "youtube"
+
+
+def test_preprocessing_reads_teks():
+    from workspace_app import preprocess
+    assert preprocess.TEXT_COLUMNS["youtube_transkrip"] == ["teks"]
+
+
+def test_execute_passes_options(monkeypatch):
+    seen = {}
+    module = sources.load("youtube_transkrip")
+
+    def scrape(**options):
+        seen.update(options)
+        return {"rows": [{"teks": "a"}], "error": None}
+
+    monkeypatch.setattr(module, "scrape_transcripts", scrape)
+    rows, _meta, error = sources.execute(
+        "youtube_transkrip", {"url_input": VIDEO_A, "language": "id", "max_minutes": 5},
+        None, None, lambda *_: None, lambda *_: None)
+    assert rows == [{"teks": "a"}] and error is None
+    assert seen["language"] == "id" and "user_data_dir" not in seen and seen["real_chrome"] is False
+
+
+def test_validate_rejects_bad_input():
+    from workspace_app import views
+    with pytest.raises(ValueError):
+        views.validate("youtube_transkrip", {"url_input": "https://vimeo.com/1", "language": "id", "max_minutes": 5})
+    with pytest.raises(ValueError, match="bahasa"):
+        views.validate("youtube_transkrip", {"url_input": VIDEO_A, "language": "indonesia!", "max_minutes": 5})
+    views.validate("youtube_transkrip", {"url_input": VIDEO_A, "language": "pt-BR", "max_minutes": 5})
+
+
+def test_method_rows_count_videos():
+    from workspace_app import views
+    job = {"source": "youtube_transkrip", "params": {"url_input": f"{VIDEO_A}\n{VIDEO_B}", "language": "id",
+                                                    "max_minutes": 5},
+           "started": "2026-12-03T10:00:00+07:00", "status": "done", "count": 6}
+    rows = dict(views.method_rows(job))
+    assert rows["Video"] == "2 video" and rows["Bahasa caption"] == "id"

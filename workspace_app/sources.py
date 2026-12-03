@@ -16,6 +16,7 @@ LABELS = {
     "oecd": "OECD", "usgs": "Gempa (USGS)", "firms": "Titik Api (NASA FIRMS)", "bencana": "Bencana (GDACS & EONET)", "pangan": "Harga Pangan (BI)", "openmeteo": "Cuaca (Open-Meteo)", "sinta": "SINTA",
     "shopee_produk": "Shopee Produk", "shopee_ulasan": "Shopee Ulasan",
     "tokopedia_produk": "Tokopedia Produk", "tokopedia_ulasan": "Tokopedia Ulasan",
+    "youtube_transkrip": "YouTube Transkrip",
 }
 # Every scraper lives in scrapers/<source>/. Only Google Scholar is a package of the app itself.
 FOLDERS = {key: key for key in LABELS if key != "google_scholar"}
@@ -43,6 +44,7 @@ FUNCTIONS = {
     "oecd": "collect_data", "usgs": "collect_earthquakes", "firms": "collect_hotspots", "bencana": "collect_disasters", "pangan": "collect_prices", "openmeteo": "collect_weather", "sinta": "collect_sinta",
     "shopee_produk": "scrape_products", "shopee_ulasan": "scrape_reviews",
     "tokopedia_produk": "scrape_products", "tokopedia_ulasan": "scrape_reviews",
+    "youtube_transkrip": "scrape_transcripts",
 }
 
 

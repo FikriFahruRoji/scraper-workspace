@@ -27,6 +27,7 @@ SOURCE_FAMILIES = {
     "shopee_produk": ("A",), "shopee_ulasan": ("A",),
     "tokopedia_produk": ("A",), "tokopedia_ulasan": ("A",),
     "instagram": ("B",), "x": ("B",), "threads": ("B",), "youtube": ("B",),
+    "youtube_transkrip": ("C",),
     "news": ("C",),
     "saham": ("D",), "pangan": ("D",), "openmeteo": ("D",),
     "worldbank": ("E",), "imf": ("E",), "oecd": ("E",),

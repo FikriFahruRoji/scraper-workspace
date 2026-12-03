@@ -15,7 +15,7 @@ from workspace_app import analysis as an
 from workspace_app import preprocess as pp
 from workspace_app import sentiment as sn
 
-GROUP_COLUMNS = ("portal", "sumber_data")
+GROUP_COLUMNS = ("portal", "sumber_data", "channel", "judul_video")  # channel/video: YouTube transcripts
 SEED = 42
 MIN_WORD_COUNT = 5  # a word seen fewer times in the whole corpus is too thin for a z-score
 Z_SIGNIFICANT = 1.96  # two-sided 95 %
@@ -24,7 +24,8 @@ COHERENCE_WORDS = 10
 
 
 def group_column(frame):
-    """The column naming the portal (news rows) or the source (merged datasets), if it has 2+ groups."""
+    """The column naming the portal (news), the source (merged datasets), or the channel or video
+    (YouTube transcripts), if it has 2+ groups."""
     lowered = {str(column).lower(): column for column in frame}
     for name in GROUP_COLUMNS:
         column = lowered.get(name)

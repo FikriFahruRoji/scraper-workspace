@@ -33,6 +33,8 @@ CATALOG = {
           "Kumpulkan tweet dari X berdasarkan kata kunci, profil, atau URL"),
     "youtube": (":material/smart_display:", "Media Sosial",
                 "Kumpulkan komentar dan balasan dari sebuah video YouTube"),
+    "youtube_transkrip": (":material/subtitles:", "Media Sosial",
+                          "Ambil transkrip (caption) dari banyak video YouTube, dipecah per kalimat dengan waktu mulai"),
     "worldbank": (":material/public:", "Ekonomi",
                   "Ambil indikator pembangunan (PDB, inflasi, penduduk, dan lainnya) per negara dan tahun"),
     "usgs": (":material/vibration:", "Lingkungan",
@@ -66,7 +68,9 @@ GROUPS = {"bencana": ("Bencana", ("bencana", "usgs", "firms"),
                       "kekeringan, dan longsor (GDACS & NASA EONET) dari satu menu"),
           "worldbank": ("Ekonomi Makro", ("worldbank", "imf", "oecd"),
                         "Ambil indikator ekonomi makro per negara dan tahun dari World Bank, IMF (World Economic "
-                        "Outlook beserta proyeksinya), dan OECD dari satu menu")}
+                        "Outlook beserta proyeksinya), dan OECD dari satu menu"),
+          "youtube": ("YouTube", ("youtube", "youtube_transkrip"),
+                      "Kumpulkan komentar dan balasan, atau transkrip caption, dari video YouTube")}
 GROUPED = {member: head for head, (_, members, _) in GROUPS.items() for member in members}
 CATEGORIES = ["Media Sosial", "Berita", "Maps & Review", "Keuangan", "Akademik", "Ekonomi", "Lingkungan"]
 PAGE_SIZE = 8

@@ -275,6 +275,16 @@ def params_for(source, mode):
         st.caption(tr("Ulasan diambil per halaman lewat data ulasan Tokopedia; filter bintang dan media diterapkan setelah data terkumpul."))
         return dict(url_input=urls, count=count, rating=rating, media=media,
                     include_replies=replies, max_minutes=time_limit(source))
+    if source == "youtube_transkrip":
+        urls = st.text_area(tr("Link atau ID video YouTube"), key=k("urls"),
+                            placeholder="https://www.youtube.com/watch?v=…", height=120, **_initial(k("urls"), ""),
+                            help=tr("Satu link per baris, maksimal 50 video."))
+        language = text(source, "language", tr("Bahasa caption"), "id",
+                        help=tr("Kode bahasa caption, misalnya id atau en. Kalau tidak tersedia, caption lain "
+                                "yang ada akan dipakai."))
+        st.caption(tr("Caption manual dipecah per kalimat; caption otomatis dipecah per jeda bicara "
+                      "(sekitar 15–35 detik)."))
+        return dict(url_input=urls, language=language.strip(), max_minutes=time_limit(source))
     if source == "threads":
         keyword = text(source, "keyword", tr("Kata kunci pencarian"), placeholder=tr("Contoh: timnas"))
         start, end = date_bounds(source)
@@ -365,7 +375,7 @@ def method_rows(job):
         rows.append(("Urutan", SCHOLAR_SORTS[mode][params["sort"]]))
         if params.get("year_from") or params.get("year_to"):
             rows.append(("Tahun publikasi", f"{params.get('year_from') or '…'} – {params.get('year_to') or '…'}"))
-    if params.get("url_input") and source not in {"shopee_ulasan", "tokopedia_ulasan"}:
+    if params.get("url_input") and source not in {"shopee_ulasan", "tokopedia_ulasan", "youtube_transkrip"}:
         rows.append(("Video" if source == "youtube" else "Lokasi", params["url_input"]))
     rows += [(name, params[key]) for key, name in TARGETS.items() if params.get(key)]
     if source == "news" and params.get("portal_keys"):
@@ -396,6 +406,13 @@ def method_rows(job):
             pass
         rows.append(("Filter bintang", f"{params['rating']} ★" if params.get("rating") else "Semua"))
         rows.append(("Media", "Foto/video saja" if params.get("media") else "Semua"))
+    if source == "youtube_transkrip":
+        try:
+            videos = load(source).parse_videos(params.get("url_input", ""))
+            rows.append(("Video", tr("{0} video", ui.fmt(len(videos)))))
+        except ValueError:
+            pass
+        rows.append(("Bahasa caption", params.get("language") or "id"))
     if params.get("method") in METHODS.get(source, {}):
         rows.append(("Cara pengambilan", METHODS[source][params["method"]][0]))
     if source == "appstore":
@@ -606,7 +623,7 @@ def validate(source, params):
         "gmaps_places": ["keyword"],
         "instagram": ["post_input", "query"], "playstore": ["app_id"], "appstore": ["app_id"],
         "threads": ["keyword"], "x": ["keyword", "username", "tweet_url"],
-        "youtube": ["url_input"],
+        "youtube": ["url_input"], "youtube_transkrip": ["url_input"],
         "shopee_produk": ["keyword"], "shopee_ulasan": ["url_input"],
         "tokopedia_produk": ["keyword"], "tokopedia_ulasan": ["url_input"],
     }
@@ -614,7 +631,11 @@ def validate(source, params):
         if key in params and not params[key].strip():
             raise ValueError(tr("Isi input pencarian terlebih dahulu."))
     if source in {"shopee_ulasan", "tokopedia_ulasan"}:
-        load(source).parse_products(params["url_input"])  # URL tanpa shopid/itemid ditolak sebelum browser dibuka
+        load(source).parse_products(params["url_input"])
+    if source == "youtube_transkrip":
+        load(source).parse_videos(params["url_input"])  # link yang bukan video ditolak sebelum browser dibuka
+        if not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z]{2,4})?", params.get("language") or ""):
+            raise ValueError(tr("Kode bahasa caption tidak dikenali."))  # URL tanpa shopid/itemid ditolak sebelum browser dibuka
     if source == "news" and not params["portal_keys"]:
         raise ValueError(tr("Pilih minimal satu portal."))
     if "start_date" in params and source != "instagram" and not (params["start_date"] and params["end_date"]):

@@ -77,11 +77,13 @@ Karakteristik: tanpa label, banyak slang dan emoji, ada struktur balasan
 Kolom akun dikenali dari `username` (Instagram, X, Threads) atau `nama`
 (YouTube); kolom suka dari `suka`, `FAVORITE_COUNT`, atau `LIKE_COUNT`.
 
-### C. Berita — 10 portal
+### C. Berita — 10 portal, dan YouTube Transkrip
+
+Transkrip YouTube masuk keluarga ini: satu baris per kalimat (caption manual) atau per jeda bicara (caption otomatis), dikelompokkan per `channel`, atau per `judul_video` kalau semua video dari satu channel.
 
 | Analisis | Metode / library | Syarat | Status |
 |---|---|---|---|
-| Kata pembeda antarportal (halaman Kata Pembeda) | Weighted log-odds ratio dengan prior Dirichlet informatif (Monroe dkk., 2008, pers. 22): tiap portal melawan semua portal lain, prior = frekuensi kata seluruh korpus, skor z (\|z\| ≥ 1,96 signifikan); teks dibersihkan tanpa stemming, kata < 5 kemunculan diabaikan | kolom `portal` (atau `sumber_data`) dengan ≥ 2 nilai, ≥ 5 dokumen per kelompok | Tahap 3 |
+| Kata pembeda antarportal (halaman Kata Pembeda) | Weighted log-odds ratio dengan prior Dirichlet informatif (Monroe dkk., 2008, pers. 22): tiap portal melawan semua portal lain, prior = frekuensi kata seluruh korpus, skor z (\|z\| ≥ 1,96 signifikan); teks dibersihkan tanpa stemming, kata < 5 kemunculan diabaikan | kolom `portal` (atau `sumber_data`, `channel`, `judul_video`) dengan ≥ 2 nilai, ≥ 5 dokumen per kelompok | Tahap 3 |
 | Sentimen per portal (di halaman Sentimen) | model yang sama dengan A; proporsi positif/netral/negatif dan skor bersih per portal, uji chi-kuadrat independensi dengan V Cramér (SciPy) | hasil Sentimen dengan kolom `portal` | Tahap 3 |
 | Topik dari waktu ke waktu, tingkat ringan (halaman Topik dari Waktu ke Waktu) | TF-IDF + NMF (scikit-learn) dari teks bersih; porsi tiap topik per periode; koherensi NPMI (kemunculan bersama 10 kata teratas dalam dokumen; Bouma, 2009) | ≥ 50 artikel disarankan | Tahap 3 |
 | Topik dari waktu ke waktu, tingkat model | BERTopic 0.17 (MIT; Grootendorst, 2022) dengan `paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0, 256 token, vektor dinormalisasi) → UMAP (5 dimensi, jarak kosinus, seed 42, tata letak lama dikunci agar hasil tetap sama antarversi) → HDBSCAN (ukuran topik minimal bisa diatur, bawaan 15) → c-TF-IDF dari teks bersih (`min_df` 1, karena dipasang pada satu dokumen per topik). Berjalan sebagai pekerjaan antrean; hasilnya dataset turunan `bertopic` dengan kolom `topik_id`, `topik_nama`, `topik_prob`; teks tanpa topik (outlier) dilaporkan terpisah; koherensi NPMI per topik dan rata-rata | ≥ 50 artikel | Tahap 3 |
