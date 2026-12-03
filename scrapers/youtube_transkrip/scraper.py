@@ -19,15 +19,30 @@ Catatan penting:
 from __future__ import annotations
 
 import html
+import json
 import re
-from typing import Any, Optional
+import time
+from datetime import datetime
+from typing import Any, Callable, Optional
+from zoneinfo import ZoneInfo
 
-from youtube_common import clean, extract_video_id, joined_text
+from stealth_transport import StealthTransport
+from youtube_common import (
+    WATCH_URL,
+    clean,
+    extract_assignment,
+    extract_video_id,
+    joined_text,
+    load_watch_page,
+    parse_video,
+    playability_error,
+)
 
 MAX_VIDEOS = 50
 WINDOW_MIN_S = 15.0
 WINDOW_GAP_S = 1.5
 WINDOW_MAX_S = 35.0
+MAX_RUNTIME_MIN = 30  # batas keras satu proses, apa pun pengaturannya
 WORD_TAIL_S = 0.5  # perkiraan lama kata terakhir pada caption otomatis yang berwaktu per kata
 
 Segment = tuple[float, float, str]
@@ -196,3 +211,128 @@ def split_track(segments: list[Segment], jenis: str) -> list[Segment]:
         else:
             pieces.append(sentence)
     return pieces
+
+
+# --------------------------------------------------------------------------- #
+# Scraping
+# --------------------------------------------------------------------------- #
+
+COLUMNS = ("video_id", "judul_video", "channel", "tanggal_upload", "url", "bahasa", "jenis_caption",
+           "urutan", "mulai_detik", "selesai_detik", "teks")
+STATUS_TEXT = {"tanpa_caption": "tanpa caption", "perlu_login": "perlu login/verifikasi usia",
+               "tidak_tersedia": "video tidak tersedia", "gagal": "gagal diambil"}
+_JAKARTA = ZoneInfo("Asia/Jakarta")
+
+
+def _upload_date(player: Any) -> str:
+    micro = ((player or {}).get("microformat") or {}).get("playerMicroformatRenderer") or {}
+    return clean(micro.get("publishDate") or micro.get("uploadDate"))[:10]
+
+
+def _rows(video_id: str, player: Any, track: dict, pieces: list[Segment]) -> list[dict]:
+    video = parse_video({}, player, video_id, WATCH_URL.format(video_id=video_id))
+    uploaded = _upload_date(player)
+    return [dict(zip(COLUMNS, (
+        video_id, video["judul"], video["kanal"], uploaded,
+        f"https://www.youtube.com/watch?v={video_id}&t={int(start)}s",
+        track["bahasa"], track["jenis"], index, round(start, 1), round(end, 1), text,
+    ))) for index, (start, end, text) in enumerate(pieces, 1)]
+
+
+def _transcribe(session: Any, video_id: str, language: str, log: Callable[[str], None]) -> tuple[dict, list[dict]]:
+    """(status video, baris) untuk satu video."""
+    info = {"video_id": video_id, "judul_video": "", "status": "gagal", "jenis_caption": "", "bahasa": "", "baris": 0}
+    player = extract_assignment(load_watch_page(session, WATCH_URL.format(video_id=video_id)),
+                                "ytInitialPlayerResponse")
+    if not isinstance(player, dict):
+        log(f"⚠️ {video_id}: data halaman YouTube tidak ditemukan.")
+        return info, []
+    info["judul_video"] = parse_video({}, player, video_id, "")["judul"]
+    blocked = playability_error(player)
+    if blocked:
+        info["status"] = "perlu_login" if blocked == "login_required" else "tidak_tersedia"
+        log(f"⚠️ {video_id}: {STATUS_TEXT[info['status']]}, dilewati.")
+        return info, []
+    track = pick_track(caption_tracks(player), language)
+    if track is None:
+        info["status"] = "tanpa_caption"
+        log(f"⚠️ {video_id}: video ini tidak punya caption, dilewati.")
+        return info, []
+    info.update(jenis_caption=track["jenis"], bahasa=track["bahasa"])
+    response = session.get(track["url"] + "&fmt=json3", timeout=30)
+    body = getattr(response, "text", "") or ""
+    if getattr(response, "status", 0) != 200 or not body.strip():
+        log(f"⚠️ {video_id}: YouTube mengembalikan caption kosong.")
+        return info, []
+    pieces = split_track(parse_json3(json.loads(body)), track["jenis"])
+    rows = _rows(video_id, player, track, pieces)
+    info.update(status="ok" if rows else "gagal", baris=len(rows))
+    log(f"✅ {info['judul_video']}: {len(rows)} baris (caption {track['jenis']}, {track['bahasa']}).")
+    return info, rows
+
+
+def _summary(videos: list[dict], rows: list[dict], total: int) -> str:
+    done = sum(video["status"] == "ok" for video in videos)
+    failed = [f"{video['video_id']} ({STATUS_TEXT[video['status']]})" for video in videos if video["status"] != "ok"]
+    text = f"{done} dari {total} video berhasil ({len(rows)} baris)."
+    return text + (f" Gagal: {', '.join(failed)}." if failed else "")
+
+
+def scrape_transcripts(url_input: str, *, language: str = "id", max_minutes: int = 10,
+                       headless: bool = True, real_chrome: bool = True,
+                       log_cb: Optional[Callable[[str], None]] = None, stop_event: Optional[Any] = None,
+                       checkpoint_cb: Optional[Callable[[list], None]] = None, **_ignored: Any) -> dict:
+    """Ambil transkrip beberapa video YouTube menjadi satu dataset, satu baris per kalimat atau jendela.
+
+    Mengembalikan dict berisi ``rows``, ``videos`` (status tiap video), ``stop_reason``
+    (``selesai``, ``dihentikan``, atau ``waktu``), ``error``, ``message``, dan ``diambil_pada``.
+    """
+    def log(message: str) -> None:
+        if log_cb:
+            try:
+                log_cb(message)
+            except Exception:  # noqa: BLE001
+                pass
+
+    result: dict[str, Any] = {"rows": [], "videos": [], "stop_reason": "selesai", "error": None, "message": "",
+                              "diambil_pada": datetime.now(tz=_JAKARTA).isoformat(timespec="seconds")}
+    try:
+        video_ids = parse_videos(url_input)
+    except ValueError as exc:
+        result.update(error="invalid_url", message=str(exc))
+        return result
+
+    limit_min = min(int(max_minutes or 0) or MAX_RUNTIME_MIN, MAX_RUNTIME_MIN)
+    started = time.monotonic()
+    rows: list[dict] = []
+    videos: list[dict] = []
+    log(f"🎬 {len(video_ids)} video, bahasa caption: {language or 'id'}")
+    with StealthTransport(headless=headless, real_chrome=real_chrome, timeout=30) as session:
+        for number, video_id in enumerate(video_ids, 1):
+            if stop_event is not None and stop_event.is_set():
+                result["stop_reason"] = "dihentikan"
+                log("⏹️ Dihentikan.")
+                break
+            if (time.monotonic() - started) / 60 >= limit_min:
+                result["stop_reason"] = "waktu"
+                log(f"⏱️ Batas waktu {limit_min} menit tercapai.")
+                break
+            log(f"🔗 [{number}/{len(video_ids)}] {video_id}")
+            try:
+                info, found = _transcribe(session, video_id, language or "id", log)
+            except Exception as exc:  # noqa: BLE001
+                info = {"video_id": video_id, "judul_video": "", "status": "gagal", "jenis_caption": "",
+                        "bahasa": "", "baris": 0}
+                found = []
+                log(f"⚠️ {video_id}: gagal diambil ({exc}).")
+            videos.append(info)
+            rows.extend(found)
+            if found and checkpoint_cb:
+                checkpoint_cb(list(rows))
+
+    result.update(rows=rows, videos=videos, message=_summary(videos, rows, len(video_ids)))
+    if result["stop_reason"] == "waktu":
+        result["message"] = f"Batas waktu {limit_min} menit tercapai. " + result["message"]
+    if not rows and result["stop_reason"] == "selesai":
+        result["error"] = "tanpa_hasil"
+    return result

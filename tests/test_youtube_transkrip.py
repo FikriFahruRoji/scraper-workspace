@@ -139,3 +139,140 @@ def test_long_manual_sentence_does_not_repeat_neighbours(transkrip):
     words = " ".join(p[2] for p in pieces).split()
     assert words == "Awal. tanpa".split() + ["titik"] * 20 + "akhir. Berikut.".split()
     assert pieces[0][2] == "Awal." and pieces[-1][2] == "Berikut."
+
+
+# --------------------------------------------------------------------------- #
+# scrape_transcripts with a fake browser transport
+# --------------------------------------------------------------------------- #
+
+VIDEO_A, VIDEO_B, VIDEO_C = "dQw4w9WgXcQ", "9bZkp7q19f0", "kJQP7kiw5Fk"
+
+
+def make_player(video_id, captions=True, status="OK"):
+    player = fixture("player.json")
+    player["playabilityStatus"]["status"] = status
+    player["videoDetails"].update(videoId=video_id, title=f"Video {video_id}")
+    if captions:
+        for track in player["captions"]["playerCaptionsTracklistRenderer"]["captionTracks"]:
+            track["baseUrl"] = track["baseUrl"].replace(VIDEO_A, video_id)
+    else:
+        del player["captions"]
+    return player
+
+
+class FakeTransport:
+    """Answers watch pages from `players` and caption URLs from `captions`, recording every URL."""
+
+    def __init__(self, players, captions, on_get=None):
+        self.players, self.captions, self.on_get, self.urls = players, captions, on_get, []
+
+    def __call__(self, **_options):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def get(self, url, timeout=30):
+        from types import SimpleNamespace
+        self.urls.append(url)
+        if "/watch?" in url:
+            video_id = url.split("v=")[1][:11]
+            text = "<html><script>var ytInitialPlayerResponse = " + json.dumps(self.players[video_id]) + ";</script>"
+        else:
+            video_id = url.split("v=")[1][:11]
+            text = self.captions.get(video_id, "")
+        if self.on_get:
+            self.on_get(url)
+        return SimpleNamespace(status=200, html_content=text, body=text.encode(), text=text)
+
+
+MANUAL_TEXT = (FIXTURES / "manual.json3.json").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def fake(transkrip, monkeypatch):
+    def install(players, captions, on_get=None):
+        transport = FakeTransport(players, captions, on_get)
+        monkeypatch.setattr(transkrip, "StealthTransport", transport)
+        return transport
+    return install
+
+
+COLUMNS = ["video_id", "judul_video", "channel", "tanggal_upload", "url", "bahasa", "jenis_caption",
+           "urutan", "mulai_detik", "selesai_detik", "teks"]
+
+
+def test_collects_rows_for_each_video(transkrip, fake):
+    fake({VIDEO_A: make_player(VIDEO_A), VIDEO_B: make_player(VIDEO_B)}, {VIDEO_A: MANUAL_TEXT, VIDEO_B: MANUAL_TEXT})
+    saved = []
+    result = transkrip.scrape_transcripts(f"{VIDEO_A}\n{VIDEO_B}", checkpoint_cb=saved.append)
+    rows = result["rows"]
+    assert result["error"] is None and result["stop_reason"] == "selesai"
+    assert all(list(row) == COLUMNS for row in rows)
+    assert [row["urutan"] for row in rows] == [1, 2, 3, 1, 2, 3]
+    assert rows[0]["tanggal_upload"] == "2026-11-30" and rows[0]["channel"] == "Kanal Berita"
+    assert rows[0]["jenis_caption"] == "manual" and rows[0]["bahasa"] == "id"
+    assert rows[2]["url"] == f"https://www.youtube.com/watch?v={VIDEO_A}&t=4s"
+    assert (rows[2]["mulai_detik"], rows[2]["selesai_detik"], rows[2]["teks"]) == (4.0, 8.0, "Apakah naik?")
+    assert saved and len(saved[-1]) == 6
+    assert [video["status"] for video in result["videos"]] == ["ok", "ok"]
+
+
+def test_caption_url_requests_json3(transkrip, fake):
+    transport = fake({VIDEO_A: make_player(VIDEO_A)}, {VIDEO_A: MANUAL_TEXT})
+    transkrip.scrape_transcripts(VIDEO_A)
+    caption_urls = [url for url in transport.urls if "timedtext" in url]
+    assert len(caption_urls) == 1 and "fmt=json3" in caption_urls[0] and "tlang" not in caption_urls[0]
+
+
+def test_one_failed_video_does_not_fail_the_job(transkrip, fake):
+    fake({VIDEO_A: make_player(VIDEO_A, captions=False), VIDEO_B: make_player(VIDEO_B, status="LOGIN_REQUIRED"),
+          VIDEO_C: make_player(VIDEO_C)}, {VIDEO_C: MANUAL_TEXT})
+    result = transkrip.scrape_transcripts(f"{VIDEO_A} {VIDEO_B} {VIDEO_C}")
+    assert result["error"] is None
+    assert {row["video_id"] for row in result["rows"]} == {VIDEO_C}
+    assert [video["status"] for video in result["videos"]] == ["tanpa_caption", "perlu_login", "ok"]
+    assert VIDEO_A in result["message"] and VIDEO_B in result["message"]
+
+
+def test_all_failed_is_an_error(transkrip, fake):
+    fake({VIDEO_A: make_player(VIDEO_A, captions=False)}, {})
+    result = transkrip.scrape_transcripts(VIDEO_A)
+    assert result["error"] == "tanpa_hasil" and result["rows"] == []
+
+
+def test_empty_caption_body_is_gagal(transkrip, fake):
+    fake({VIDEO_A: make_player(VIDEO_A), VIDEO_B: make_player(VIDEO_B)}, {VIDEO_B: MANUAL_TEXT})
+    result = transkrip.scrape_transcripts(f"{VIDEO_A}\n{VIDEO_B}")
+    assert [video["status"] for video in result["videos"]] == ["gagal", "ok"]
+    assert result["error"] is None
+
+
+def test_stop_keeps_collected_rows(transkrip, fake):
+    class Stop:
+        flag = False
+
+        def is_set(self):
+            return self.flag
+
+    stop = Stop()
+
+    def on_get(url):
+        if "timedtext" in url:
+            stop.flag = True
+
+    transport = fake({VIDEO_A: make_player(VIDEO_A), VIDEO_B: make_player(VIDEO_B)},
+                     {VIDEO_A: MANUAL_TEXT, VIDEO_B: MANUAL_TEXT}, on_get)
+    result = transkrip.scrape_transcripts(f"{VIDEO_A}\n{VIDEO_B}", stop_event=stop)
+    assert result["stop_reason"] == "dihentikan" and len(result["rows"]) == 3
+    assert not any(VIDEO_B in url for url in transport.urls)
+
+
+def test_invalid_input(transkrip, fake):
+    transport = fake({}, {})
+    result = transkrip.scrape_transcripts("https://vimeo.com/1")
+    assert result["error"] == "invalid_url" and "vimeo" in result["message"]
+    assert transport.urls == []
