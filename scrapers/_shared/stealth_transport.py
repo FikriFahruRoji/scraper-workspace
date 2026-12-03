@@ -1,6 +1,6 @@
 """Small HTTP-shaped adapter whose requests execute inside Scrapling Chromium.
 
-Shared by the saham, playstore and youtube scrapers. No HTTP fallback.
+Shared by the saham, playstore, youtube and youtube_transkrip scrapers. No HTTP fallback.
 Each instance belongs to one worker thread and owns an ephemeral browser profile.
 """
 from __future__ import annotations
